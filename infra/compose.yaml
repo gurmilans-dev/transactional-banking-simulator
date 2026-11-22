@@ -1,0 +1,87 @@
+# FlowBank One: local development environment.
+#
+#   cp .env.example .env         # once, then change the passwords
+#   docker compose up -d db      # from this directory
+#   docker compose down          # stop; add -v to also delete the data
+#   docker compose --profile observability up -d   # also Prometheus (9090) and Grafana (3300)
+#
+# The explicit project name keeps containers, volumes and networks separate from other
+# projects: without it Compose would use the directory name, "infra".
+name: flowbank
+
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      # Superuser password: used only by the initialisation on the first start, never by the application.
+      POSTGRES_PASSWORD: ${FLOWBANK_DB_SUPERUSER_PASSWORD:?set it in infra/.env (see .env.example)}
+      # Read by postgres/init/01-create-roles.sh to create the two FlowBank roles.
+      FLOWBANK_DB_OWNER_PASSWORD: ${FLOWBANK_DB_OWNER_PASSWORD:?set it in infra/.env (see .env.example)}
+      FLOWBANK_DB_APP_PASSWORD: ${FLOWBANK_DB_APP_PASSWORD:?set it in infra/.env (see .env.example)}
+    ports:
+      # Reachable only from this machine.
+      - "127.0.0.1:${FLOWBANK_DB_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18 images keep the data in /var/lib/postgresql/18/docker: mount the parent
+      # directory, as the image expects (a mount on /var/lib/postgresql/data is rejected).
+      - db-data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP on purpose: while the init scripts run, the temporary server listens only on the
+      # Unix socket, so the service becomes healthy only when initialisation is complete.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--port=5432", "--username=postgres", "--dbname=postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # --- Observability (M9), only with: docker compose --profile observability up -d ---------------
+  # Without the profile these services are ignored: "docker compose up -d db" is unchanged.
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    extra_hosts:
+      # The backend runs on the host: on Linux this name does not exist unless declared.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [observability]
+    depends_on:
+      - prometheus
+    ports:
+      # 3000 and 3001 are often taken by other development servers.
+      - "127.0.0.1:3300:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Development only, and only on 127.0.0.1. Set FLOWBANK_GRAFANA_ADMIN_PASSWORD in infra/.env to change it.
+      GF_SECURITY_ADMIN_PASSWORD: ${FLOWBANK_GRAFANA_ADMIN_PASSWORD:-dev-only-grafana-change-me}
+      # The dashboards are readable without signing in; changing anything needs the admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/flowbank/dashboards/flowbank-technical.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/flowbank/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  db-data:
+  prometheus-data:
+  grafana-data:

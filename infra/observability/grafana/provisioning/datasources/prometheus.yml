@@ -1,0 +1,13 @@
+# The only data source: the Prometheus of infra/compose.yaml, on the Compose network.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: flowbank-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s

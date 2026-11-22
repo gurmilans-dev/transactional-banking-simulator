@@ -1,0 +1,50 @@
+# --- Build output ---
+target/
+build/
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# --- Maven Wrapper (only-script mode: the jar is never needed) ---
+.mvn/wrapper/maven-wrapper.jar
+
+# --- IDE ---
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+.apt_generated/
+.sts4-cache/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Local configuration and secrets (never committed) ---
+.env
+*.env.local
+infra/.env
+
+# --- Logs ---
+*.log
+
+# --- Local archives of the documentation, kept outside version control on purpose ---
+/docs.zip
+/docs.7z
+
+# Development signing keys (infra/scripts/generate-dev-keys.sh): never committed.
+infra/keys/
+
+# Front end: dependencies and build output.
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
+
+# Load-test results (M10): raw k6 output and counters of each run, summarised in docs/PERFORMANCE_REPORT.md.
+infra/perf/results/

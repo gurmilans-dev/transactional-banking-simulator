@@ -1,0 +1,15 @@
+# Normalise every text file to LF, both in the repository and in the working tree.
+# Shell scripts that run inside Linux containers (mvnw, database init scripts) break with CRLF.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files: never touch line endings.
+*.jar binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.zip binary
+*.7z  binary

@@ -1,0 +1,44 @@
+# FlowBank One: the isolated database of the load tests (M10, DI-31).
+#
+# A Compose project of its own, "flowbank-perf": container, volume and network are separate from the
+# development database of infra/compose.yaml, which the benchmarks never touch. "down -v" here deletes
+# only the load-test data:
+#
+#   docker compose -f infra/perf/compose.yaml up -d --wait   # create; the perf backend migrates and seeds it
+#   docker compose -f infra/perf/compose.yaml down -v        # delete, to start the next run from the same state
+#
+# Throwaway passwords: synthetic data, reachable only from this machine; overridable with the variables below.
+name: flowbank-perf
+
+services:
+  perf-db:
+    image: postgres:18.7
+    command:
+      - postgres
+      # Statistics of every statement (pg_stat_statements) and I/O times in EXPLAIN (ANALYZE, BUFFERS).
+      # The rest is the image's default configuration (shared_buffers 128 MB), stated in the report.
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - track_io_timing=on
+    environment:
+      POSTGRES_PASSWORD: ${FLOWBANK_PERF_DB_SUPERUSER_PASSWORD:-perf-only-superuser}
+      FLOWBANK_DB_OWNER_PASSWORD: ${FLOWBANK_PERF_DB_OWNER_PASSWORD:-perf-only-owner}
+      FLOWBANK_DB_APP_PASSWORD: ${FLOWBANK_PERF_DB_APP_PASSWORD:-perf-only-app}
+    ports:
+      - "127.0.0.1:${FLOWBANK_PERF_DB_PORT:-5442}:5432"
+    volumes:
+      - perf-db-data:/var/lib/postgresql
+      # The same roles and database as development (least privilege, ADR-0013), then the mark.
+      - ../postgres/init/01-create-roles.sh:/docker-entrypoint-initdb.d/01-create-roles.sh:ro
+      - ./postgres/02-mark-perf-database.sh:/docker-entrypoint-initdb.d/02-mark-perf-database.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--port=5432", "--username=postgres", "--dbname=postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  perf-db-data:

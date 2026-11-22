@@ -1,0 +1,74 @@
+# Backend: unit tests, integration tests on a real PostgreSQL (Testcontainers, using the runner's
+# Docker) and the architecture test. Front end: type check, unit tests and production build.
+# The end-to-end suite needs the running stack and is not part of this workflow (see the README).
+#
+# Third-party actions are pinned to a full commit SHA (the tag is in the comment): a moved tag cannot
+# change what runs here. Dependabot (.github/dependabot.yml) proposes the updates.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token: no job writes to the repository, and no secret is used.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run it makes obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Verify (unit, integration and architecture tests)
+        run: ./mvnw -B verify
+
+      - name: Keep the test reports of a failed backend build
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-reports
+          path: |
+            backend/target/surefire-reports
+            backend/target/failsafe-reports
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install the locked dependencies
+        run: npm ci
+
+      - name: Type-check, test and build
+        run: npm run typecheck && npm test && npm run build

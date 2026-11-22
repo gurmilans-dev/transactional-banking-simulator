@@ -1,0 +1,25 @@
+# Prometheus for local development (M9, architecture §12.2). Started by infra/compose.yaml with the
+# "observability" profile; reachable on http://127.0.0.1:9090 only.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: flowbank
+    # The management port of the backend: never the application's port, never published by a proxy.
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # The backend started on this machine (README): management port 8091.
+      - targets: ["host.docker.internal:8091"]
+        labels:
+          stack: main
+      # The second stack of the README (application on 8081): management port 8092. While it is not
+      # running this target is simply down, and the dashboards show only the main stack.
+      - targets: ["host.docker.internal:8092"]
+        labels:
+          stack: second
+      # The load-test backend of infra/perf (application on 8083): management port 8093. Down, like
+      # the second stack, whenever no benchmark is running.
+      - targets: ["host.docker.internal:8093"]
+        labels:
+          stack: perf

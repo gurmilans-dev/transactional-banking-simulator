@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        The Spring Boot parent brings two things:
+        1. dependency management: the versions of every library Spring Boot supports (its BOM);
+        2. plugin management: sensible defaults for compiler, jar, surefire, failsafe and spring-boot plugins.
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.1.2</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.flowbank</groupId>
+    <artifactId>flowbank-backend</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>FlowBank One backend</name>
+    <description>Simulated digital banking platform: Spring Boot backend</description>
+
+    <properties>
+        <!-- Read by the parent: becomes maven.compiler.release, so the code is compiled for Java 21. -->
+        <java.version>21</java.version>
+        <!--
+            JVM arguments for the forked test JVMs (read by both Surefire and Failsafe).
+            Mockito is attached as an explicit agent instead of being loaded dynamically at runtime,
+            which recent JDKs warn about and future JDKs will forbid (JEP 451).
+            The ${groupId:artifactId:jar} property is set by maven-dependency-plugin:properties.
+        -->
+        <argLine>-javaagent:${org.mockito:mockito-core:jar}</argLine>
+        <!--
+            Spring Modulith is not managed by the Spring Boot BOM, so its version is set here.
+            Each Modulith line is built against one Boot line: 2.1.x against Boot 4.1 (2.1.2 declares
+            spring-boot.version 4.1.2). Upgrade the two together: Boot 4.2 goes with Modulith 2.2.
+        -->
+        <spring-modulith.version>2.1.2</spring-modulith.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Aligns the versions of every Spring Modulith artifact, like the Boot BOM does for Boot's. -->
+            <dependency>
+                <groupId>org.springframework.modulith</groupId>
+                <artifactId>spring-modulith-bom</artifactId>
+                <version>${spring-modulith.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- Runtime: no versions here, they come from the Spring Boot BOM. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- Metrics in the Prometheus format, on the management port (architecture §12.2, M9). -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <!-- Security filter chain, and JWT access tokens validated as a resource server (ADR-0008). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+        <!--
+            Argon2id password hashing: Spring Security's Argon2PasswordEncoder uses BouncyCastle at run
+            time. Not managed by the Spring Boot BOM; 1.86 (September 2026) rather than the newest release.
+        -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>1.86</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Persistence: Spring Data JPA with Hibernate, and the HikariCP connection pool. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <!-- Schema migrations. Since Flyway 10 each database is supported by its own module. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+        <!-- JDBC driver: needed only at runtime, the code depends on the JDBC API alone. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+            Application modules (ADR-0001): only the annotations used in package-info.java files.
+            They carry no runtime behaviour. Deliberately not the starters: no event publication
+            registry (the outbox is our own, ADR-0007), no runtime support, no moments.
+        -->
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-api</artifactId>
+        </dependency>
+
+        <!-- Tests: Spring Boot 4 ships one test starter per technology. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+            Real PostgreSQL in Docker for the integration tests (ADR-0013). The container is a bean
+            of the test application context, so the JUnit extension (testcontainers-junit-jupiter)
+            is not needed.
+        -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The module model and its verification (ApplicationModules), built on ArchUnit: tests only. -->
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Fails the build early, with a clear message, on the wrong JDK or Maven version. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-build-environment</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[21,)</version>
+                                </requireJavaVersion>
+                                <requireMavenVersion>
+                                    <version>[3.9,)</version>
+                                </requireMavenVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Exposes the path of every dependency jar as a property, used by argLine above. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+                Surefire (phase "test") runs unit tests: *Test, *Tests.
+                Failsafe (phases "integration-test" and "verify") runs integration tests: *IT.
+                The parent already binds Failsafe's goals; declaring the plugin activates them.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+            </plugin>
+
+            <!-- Repackages the jar as an executable "fat jar" and provides spring-boot:run. -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

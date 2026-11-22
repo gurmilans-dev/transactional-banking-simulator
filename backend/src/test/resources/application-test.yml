@@ -1,0 +1,28 @@
+# Profile "test": the integration tests (@IntegrationTest), against a PostgreSQL container.
+
+flowbank:
+  identity:
+    # Argon2id stays Argon2id, but cheap: the tests compute many hashes (IMPLEMENTATION_PLAN, M2 risks).
+    argon2:
+      memory-kib: 1024
+      iterations: 1
+    max-concurrent-hashes: 32
+  outbox:
+    # No scheduled worker in the tests: a test calls OutboxWorker.drain() at the moment it chooses,
+    # so nothing depends on timing (IMPLEMENTATION_PLAN, M6 risks).
+    polling-enabled: false
+  metrics:
+    # Gauges read from the database are not cached: a test reads them right after changing the data.
+    gauge-refresh: 0s
+
+# No management.server here: application.yml declares the separate management server for every
+# profile but this one, so the actuator endpoints stay on the application's (random) port in the tests.
+# One server serves both, MockMvc reaches the probes, and no fixed port collides with a running
+# application.
+
+logging:
+  structured:
+    format:
+      # Readable text in the test reports, instead of the JSON of application.yml.
+      # The JSON format itself is checked by LoggingConfigurationTest.
+      console: ""

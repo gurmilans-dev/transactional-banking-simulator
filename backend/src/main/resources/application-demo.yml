@@ -1,0 +1,7 @@
+# Profile "demo": the demo of the core (M4) and the full environment (from M5).
+#
+# Unlike "local", it does not read infra/.env: the database settings come only from real
+# environment variables (FLOWBANK_DB_APP_PASSWORD and FLOWBANK_DB_OWNER_PASSWORD are required;
+# FLOWBANK_DB_HOST, FLOWBANK_DB_PORT and FLOWBANK_DB_NAME are optional).
+#
+# Logs are JSON, as set in application.yml. Added by a later milestone: the demo data seed (M4).

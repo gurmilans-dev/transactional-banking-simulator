@@ -1,0 +1,156 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens of FlowBank One: the single source for colour, type, radius and shadow. Components
+ * use the utilities generated from these names (text-ink-900, bg-canvas, font-display, shadow-card…),
+ * never raw hex values.
+ */
+@theme {
+  /* Type: a display face used sparingly, a UI face with tabular figures, a mono for ledger data. */
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+
+  /*
+   * Palette: forest green, night navy and ivory. Contrast ratios (WCAG) measured on the surface #fffdf9
+   * unless stated; every text pairing below is AA.
+   */
+
+  /* Text: ink-900 is the primary text (15.3:1), ink-500 the secondary one and the lightest used for
+     text (5.5:1 on the surface, 5.1:1 on the canvas). 400 and 300 are for icons and disabled states. */
+  --color-ink-900: #1e252b;
+  --color-ink-700: #3b4650;
+  --color-ink-500: #5e6a73;
+  --color-ink-400: #8a939a;
+  --color-ink-300: #b9bec1;
+
+  /* Navy: the structure. The sidebar, the avatar, the active step. White on navy-900 is 15.8:1. */
+  --color-navy-900: #142432;
+  --color-navy-800: #1d3343;
+
+  /* Surfaces and hairlines: an ivory canvas, warm white cards. */
+  --color-canvas: #f7f5f0;
+  --color-surface: #fffdf9;
+  --color-mist: #f0ede5;
+  --color-line: #e3ded2;
+  --color-line-strong: #cfc8b8;
+  /* The border of a text field or a choice: 3.4:1 on the surface, the 3:1 a control needs. */
+  --color-line-control: #8f897b;
+
+  /* Accent: forest green for actions, links and selection. White on 600 is 7.5:1, on 700 9.7:1. */
+  --color-accent-50: #edf3ef;
+  --color-accent-100: #dce8e0;
+  --color-accent-200: #bcd3c5;
+  --color-accent-500: #3e7464;
+  --color-accent-600: #2f5d50;
+  --color-accent-700: #264b41;
+  /* The balance panel: the one deep green surface (white 12.9:1). */
+  --color-forest-900: #12382d;
+  /* Soft accents. Never white text on sage (2.6:1): navy on it is 6.0:1. */
+  --color-sage-400: #89a792;
+  /* A discreet detail on dark surfaces only (5.9:1 on forest, 7.3:1 on navy); 2.1:1 on ivory, so never
+     text on a light background. */
+  --color-champagne-500: #c5ad7c;
+
+  /* Meaning: money in is green; money out stays ink with a minus sign; red is for errors only. */
+  --color-credit-50: #e9f3ed;
+  --color-credit-600: #2e7d5a;
+  --color-credit-700: #24684a;
+  --color-danger-50: #fbeeee;
+  --color-danger-200: #ebc4c3;
+  --color-danger-700: #b54747;
+  --color-warning-50: #fdf4e3;
+  --color-warning-200: #f3d9a4;
+  --color-warning-800: #8a4b06;
+  --color-info-50: #edf2f6;
+  --color-info-200: #c8d6e2;
+  --color-info-700: #2b5373;
+
+  /* Chart series, money in and money out: a pair validated for colour-vision deficiency (ΔE 17) and
+     for 3:1 against the surface. Slightly more saturated than credit-600 and navy, which as series
+     read as grey. */
+  --color-chart-in: #2f8a60;
+  --color-chart-out: #2b5f9a;
+
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --radius-panel: 1.25rem;
+
+  /* Light, warm-tinted shadows: the cards sit on the canvas, they do not float above it. */
+  --shadow-card: 0 1px 2px rgb(20 36 50 / 0.04), 0 4px 14px -10px rgb(20 36 50 / 0.1);
+  --shadow-pop: 0 4px 10px -4px rgb(20 36 50 / 0.1), 0 14px 32px -14px rgb(20 36 50 / 0.18);
+
+  --animate-rise: rise 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes shimmer {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink-900);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  /* One focus style everywhere: visible on keyboard navigation, absent on mouse clicks. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent-600);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-100);
+    color: var(--color-ink-900);
+  }
+
+  button,
+  [role="button"],
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

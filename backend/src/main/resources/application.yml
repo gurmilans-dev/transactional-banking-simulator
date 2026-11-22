@@ -1,0 +1,145 @@
+spring:
+  application:
+    name: flowbank-backend
+
+  autoconfigure:
+    # No username/password users in memory (and no generated password in the log): authentication
+    # is the application's own, with JWT access tokens (ADR-0008, M2).
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
+  jackson:
+    deserialization:
+      # API specification §1: unknown properties in a request body are rejected with 400.
+      fail-on-unknown-properties: true
+
+  threads:
+    virtual:
+      # ADR-0009: requests (and later @Async and @Scheduled tasks) run on virtual threads.
+      enabled: true
+
+  lifecycle:
+    # NFR-R3: on SIGTERM the server stops accepting requests and lets the running ones finish, for at
+    # most this long per shutdown phase.
+    timeout-per-shutdown-phase: 20s
+
+  task:
+    scheduling:
+      shutdown:
+        # A delivery of the outbox in progress is allowed to commit. If it does not finish in time, its
+        # transaction is rolled back with the connection and the delivery is taken again at the next start.
+        await-termination: true
+        await-termination-period: 10s
+
+  # Runtime connections, always as flowbank_app: never as the owner or the superuser.
+  # The passwords have no default value: FlowbankApplication declares them as required properties,
+  # so the application refuses to start, naming the missing value.
+  datasource:
+    url: jdbc:postgresql://${FLOWBANK_DB_HOST:localhost}:${FLOWBANK_DB_PORT:5432}/${FLOWBANK_DB_NAME:flowbank}
+    username: flowbank_app
+    password: ${FLOWBANK_DB_APP_PASSWORD}
+    hikari:
+      pool-name: flowbank-app
+      # ADR-0009: start from the default size and tune it with the M10 measurements.
+      maximum-pool-size: 10
+      # Architecture §10.3: wait at most 2 s (in milliseconds) for a free connection.
+      connection-timeout: 2000
+      data-source-properties:
+        # Shown as application_name in pg_stat_activity: identifies the application's connections.
+        ApplicationName: flowbank-backend
+
+  # Migrations run as flowbank_owner, at startup, before Hibernate starts. Without spring.flyway.url,
+  # Spring Boot derives a separate, non-pooled DataSource from the one above: same URL, this user.
+  flyway:
+    user: flowbank_owner
+    password: ${FLOWBANK_DB_OWNER_PASSWORD}
+    # The history table has its own schema, created by Flyway, with no privileges for flowbank_app.
+    # Flyway also puts this schema first in the search_path while migrating, so migrations must
+    # always qualify object names (ledger.account, not account).
+    schemas: flyway
+    default-schema: flyway
+
+  jpa:
+    # ADR-0010: the connection goes back to the pool when the transaction ends,
+    # not after the response has been written.
+    open-in-view: false
+    hibernate:
+      # ADR-0010: Flyway is the only source of schema changes; Hibernate only checks the mapping.
+      ddl-auto: validate
+
+server:
+  # NFR-R3: stop accepting requests, let the running ones finish (stated although it is the default).
+  shutdown: graceful
+
+flowbank:
+  security:
+    jwt:
+      # ADR-0008: the signing keys come from configuration, never generated at startup. PEM files:
+      # PKCS#8 private key, X.509 public key. The local profile points at infra/keys (see the README).
+      private-key: ${FLOWBANK_JWT_PRIVATE_KEY}
+      public-key: ${FLOWBANK_JWT_PUBLIC_KEY}
+    # The only origin allowed on refresh and logout: the front end (Vite dev server, later nginx).
+    allowed-origins: ${FLOWBANK_ALLOWED_ORIGIN:http://localhost:5173}
+
+logging:
+  structured:
+    format:
+      # Architecture §12.1: by default one JSON object per line, in Elastic Common Schema. MDC entries
+      # (requestId) and the key-value pairs of a log call become fields. The local and test profiles
+      # switch back to text.
+      console: ecs
+  pattern:
+    # Text format only: the request identifier, from the MDC, after the thread name.
+    correlation: "[%X{requestId:-}] "
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Health for the probes, prometheus for the scraper; every other actuator endpoint stays closed.
+        include: health,prometheus
+  metrics:
+    tags:
+      # One fixed label on every series. Never a user, an account or a request: unbounded labels would
+      # make one series per value, and would put identifiers in a system that is not meant to hold them.
+      application: ${spring.application.name}
+    distribution:
+      # Buckets for the latency percentiles computed by Prometheus (histogram_quantile), across instances.
+      percentiles-histogram:
+        http.server.requests: true
+        flowbank.transfer.duration: true
+        flowbank.ledger.lock.wait: true
+        flowbank.outbox.lag: true
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2s,5s
+  endpoint:
+    health:
+      # Never reveal which components exist or their state: just UP or DOWN.
+      show-details: never
+      # Separate liveness and readiness probes: /actuator/health/liveness and /actuator/health/readiness.
+      probes:
+        enabled: true
+      group:
+        readiness:
+          # Architecture §12.3: ready means able to reach the database. Liveness deliberately ignores
+          # it: restarting the application would not fix a database outage.
+          include: readinessState,db
+
+---
+# Architecture §12.3: the actuator endpoints are on a port of their own, which the reverse proxy never
+# publishes, bound to this machine only. A second instance on the same machine needs another port
+# (FLOWBANK_MANAGEMENT_PORT); in a container, FLOWBANK_MANAGEMENT_ADDRESS=0.0.0.0 and the port is
+# reachable only on the internal network.
+# Every profile but "test": the integration tests keep one server, on a random port (application-test.yml).
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+management:
+  server:
+    port: ${FLOWBANK_MANAGEMENT_PORT:8091}
+    address: ${FLOWBANK_MANAGEMENT_ADDRESS:127.0.0.1}
+# The application's port is bound to this machine too, like the database, Prometheus and Grafana: the
+# demo profile creates users whose password is in the README, and the Vite proxy reaches the backend
+# from the same machine. Another address only on purpose: FLOWBANK_SERVER_ADDRESS (0.0.0.0 in a container).
+server:
+  address: ${FLOWBANK_SERVER_ADDRESS:127.0.0.1}

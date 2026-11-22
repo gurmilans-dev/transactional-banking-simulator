@@ -1,0 +1,29 @@
+# Weekly update proposals for the three dependency sets of the repository. Minor and patch updates
+# arrive grouped in one pull request per ecosystem; a major update arrives alone, to be read on its own.
+# Every proposal goes through CI like any other pull request.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      backend-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      frontend-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Keeps the SHA pins of .github/workflows/ci.yml current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
