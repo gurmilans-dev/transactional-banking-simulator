@@ -12,7 +12,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.2</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
@@ -46,7 +46,7 @@
             Each Modulith line is built against one Boot line: 2.1.x against Boot 4.1 (2.1.2 declares
             spring-boot.version 4.1.2). Upgrade the two together: Boot 4.2 goes with Modulith 2.2.
         -->
-        <spring-modulith.version>2.1.2</spring-modulith.version>
+        <spring-modulith.version>2.2.0</spring-modulith.version>
     </properties>
 
     <dependencyManagement>
@@ -97,7 +97,7 @@
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
-            <version>1.86</version>
+            <version>1.87</version>
             <scope>runtime</scope>
         </dependency>
 
