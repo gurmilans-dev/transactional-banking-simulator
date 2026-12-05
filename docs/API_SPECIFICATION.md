@@ -201,9 +201,6 @@ Validation error:
 }
 ```
 
-<!-- ErrorCodeTest locates the catalogue through the line below; keep it until the test changes.
-### 7.1 Catalogo dei codici
--->
 ### 7.1 Error code catalogue
 
 | Code | HTTP | Meaning |

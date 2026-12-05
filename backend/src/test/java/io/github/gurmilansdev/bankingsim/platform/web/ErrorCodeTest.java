@@ -52,7 +52,7 @@ class ErrorCodeTest {
 
     private static Map<String, Integer> catalogOfTheSpecification() throws IOException {
         List<String> lines = Files.readAllLines(SPECIFICATION);
-        int start = lines.indexOf("### 7.1 Catalogo dei codici");
+        int start = lines.indexOf("### 7.1 Error code catalogue");
         assertThat(start).as("section 7.1 in %s", SPECIFICATION).isNotNegative();
         Map<String, Integer> catalog = new LinkedHashMap<>();
         for (String line : lines.subList(start + 1, lines.size())) {
