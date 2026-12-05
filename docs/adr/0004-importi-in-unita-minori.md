@@ -1,53 +1,53 @@
-# ADR-0004 — Importi come interi in unità minori
+# ADR-0004 — Amounts as integers in minor units
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
+- **Status:** Accepted
+- **Date:** November 2026
 
-## Contesto
+## Context
 
-Gli importi devono essere esatti in ogni punto: database, codice Java, JSON, frontend. Gli errori tipici sono tre:
+Amounts must be exact at every point: database, Java code, JSON, front end. The typical errors are three:
 
-- la virgola mobile, che non rappresenta esattamente valori come `0,10`;
-- gli arrotondamenti impliciti;
-- in Java, la scala di `BigDecimal`: `1.0` e `1.00` sono diversi per `equals`.
+- floating point, which cannot represent values such as `0.10` exactly;
+- implicit rounding;
+- in Java, the scale of `BigDecimal`: `1.0` and `1.00` are different for `equals`.
 
-## Decisione
+## Decision
 
-| Livello | Rappresentazione |
+| Level | Representation |
 |---|---|
-| Database | `bigint` in unità minori della valuta (centesimi per l'euro), sempre con la colonna `currency`. |
-| Dominio | Value object `Money(long amountMinor, Currency currency)`, unico tipo per il denaro. Somme con controllo di overflow (`Math.addExact`), solo tra la stessa valuta. |
-| API | Oggetto `{ "amount": "125.50", "currency": "EUR" }`, con l'importo come stringa decimale. |
-| Frontend | Stringhe per visualizzazione e trasporto; `BigInt` in unità minori per eventuali calcoli. Mai `number`. |
+| Database | `bigint` in minor units of the currency (cents for the euro), always with the `currency` column. |
+| Domain | Value object `Money(long amountMinor, Currency currency)`, the only type for money. Sums with overflow checks (`Math.addExact`), only within the same currency. |
+| API | Object `{ "amount": "125.50", "currency": "EUR" }`, with the amount as a decimal string. |
+| Front end | Strings for display and transport; `BigInt` in minor units for any calculation. Never `number`. |
 
-La conversione da stringa a unità minori usa `BigDecimal` con modalità `UNNECESSARY`: un importo con più decimali di quelli della valuta viene rifiutato, non arrotondato. Il numero di decimali di una valuta viene da `java.util.Currency.getDefaultFractionDigits()`.
+The conversion from string to minor units uses `BigDecimal` with mode `UNNECESSARY`: an amount with more decimals than the currency has is refused, not rounded. The number of decimals of a currency comes from `java.util.Currency.getDefaultFractionDigits()`.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| `NUMERIC(19,4)` nel database e `BigDecimal` ovunque | Esatto, ed è la scelta di molti sistemi bancari. Lascia però aperti scala ed equals di `BigDecimal` e gli arrotondamenti impliciti, che vanno disciplinati in ogni punto del codice. Resta la soluzione naturale se servissero frazioni di centesimo (tassi, cambi). |
-| `double` o `float` | Inesatti. |
-| Numeri JSON | Il `number` di JavaScript è un double IEEE 754. |
-| JSR 354 (`javax.money`, implementazione Moneta) | API completa per valute e arrotondamenti, ma più ampia del necessario; un value object piccolo e scritto a mano rende visibile ogni regola. |
+| `NUMERIC(19,4)` in the database and `BigDecimal` everywhere | Exact, and the choice of many banking systems. It leaves open, however, the scale and `equals` of `BigDecimal` and implicit rounding, which have to be disciplined at every point in the code. It remains the natural solution if fractions of a cent were needed (rates, exchange). |
+| `double` or `float` | Inexact. |
+| JSON numbers | JavaScript's `number` is an IEEE 754 double. |
+| JSR 354 (`javax.money`, Moneta implementation) | A complete API for currencies and rounding, but broader than needed; a small hand-written value object makes every rule visible. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Somme e confronti su interi: semplici, veloci, senza ambiguità di scala.
-- Un'intera classe di errori diventa impossibile: arrotondamenti nascosti, scale diverse, decimali in eccesso.
-- La valuta accompagna sempre l'importo: aggiungere una valuta non cambia lo schema.
+- Sums and comparisons on integers: simple, fast, with no scale ambiguity.
+- A whole class of errors becomes impossible: hidden rounding, different scales, excess decimals.
+- The currency always accompanies the amount: adding a currency does not change the schema.
 
 **Negative**
 
-- Conversione ai confini (API, visualizzazione), concentrata in `Money`.
-- Le frazioni di unità minore non sono rappresentabili. Interessi, commissioni percentuali e cambi richiederanno una decisione nuova sulle regole di arrotondamento e di allocazione dei resti.
-- Nelle query SQL di analisi gli importi vanno convertiti in `numeric` per percentuali e medie.
+- Conversion at the boundaries (API, display), concentrated in `Money`.
+- Fractions of a minor unit cannot be represented. Interest, percentage fees and exchange will need a new decision on the rounding rules and on the allocation of remainders.
+- In the analytics SQL queries, amounts must be converted to `numeric` for percentages and averages.
 
-## Verifica
+## Verification
 
-- Test di unità su `Money`: scala rifiutata, overflow, valute diverse, conversione andata e ritorno.
-- Test dell'API: `"10.005"` in euro produce un errore di validazione.
-- Test di architettura: nessun campo `double`, `float`, `Double` o `Float` nei moduli `ledger` e `analytics` né nei DTO.
-- Test frontend: formattazione di importi molto grandi senza perdita di precisione.
+- Unit tests on `Money`: scale refused, overflow, different currencies, round-trip conversion.
+- API test: `"10.005"` in euros produces a validation error.
+- Architecture test: no `double`, `float`, `Double` or `Float` field in the `ledger` and `analytics` modules or in the DTOs.
+- Front-end test: formatting of very large amounts without loss of precision.

@@ -1,86 +1,86 @@
-# ADR-0007 — Elaborazione asincrona con transactional outbox su PostgreSQL
+# ADR-0007 — Asynchronous processing with a transactional outbox on PostgreSQL
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Dopo un trasferimento vanno create le notifiche e aggiornata la proiezione analytics. Ci sono tre modi di farlo, e i primi due sono sbagliati:
+After a transfer, the notifications must be created and the analytics projection updated. There are three ways to do it, and the first two are wrong:
 
-- **Nella stessa transazione:** allunga il tempo in cui i conti restano bloccati e fa fallire il bonifico se fallisce una funzione secondaria.
-- **Dopo il commit, in memoria:** se il processo si ferma tra il commit e l'esecuzione, il lavoro è perso.
-- **In modo affidabile e disaccoppiato:** l'evento va registrato in modo atomico con il fatto che lo genera, e consegnato più tardi.
+- **In the same transaction:** lengthens the time the accounts stay locked and makes the transfer fail if a secondary function fails.
+- **After the commit, in memory:** if the process stops between the commit and the execution, the work is lost.
+- **Reliably and decoupled:** the event must be recorded atomically with the fact that generates it, and delivered later.
 
-Con più istanze dell'applicazione, ogni evento deve essere elaborato una sola volta negli effetti.
+With several instances of the application, every event must be processed only once in its effects.
 
-## Decisione
+## Decision
 
-1. Nella transazione di business si inserisce una riga in `outbox_event` e una riga in `outbox_delivery` per ogni consumatore registrato per quel tipo di evento.
-2. Un worker interno all'applicazione elabora le consegne **una per transazione**: la acquisisce con `FOR UPDATE SKIP LOCKED`, esegue il consumatore e la marca come completata, tutto nella stessa transazione. Il lock resta valido per tutto il lavoro. Un "gruppo" di consegne è un ciclo di queste transazioni.
-3. In caso di errore la transazione viene annullata. Il fallimento si registra poi in una nuova transazione con un aggiornamento **condizionale** su stato e numero di tentativi attesi, così non può riportare in attesa una consegna che un altro worker ha già completato. La consegna è ripianificata con attesa crescente; dopo 10 tentativi passa allo stato `DEAD` ed è visibile nella sezione operativa, da cui un amministratore può ritentarla.
-4. I consumatori sono idempotenti: vincoli di unicità sull'identificativo dell'evento o della registrazione.
-5. Ogni evento porta una versione dello schema del payload; il contratto è definito in [DI-22](../DESIGN_ISSUES.md#di-22--contratto-degli-eventi-interni).
-6. Non c'è garanzia di ordine tra eventi; i consumatori non ne dipendono.
-7. Il worker usa al più 2 connessioni del pool.
+1. In the business transaction, one row is inserted in `outbox_event` and one row in `outbox_delivery` for every consumer registered for that event type.
+2. A worker inside the application processes the deliveries **one per transaction**: it acquires one with `FOR UPDATE SKIP LOCKED`, runs the consumer and marks it as completed, all in the same transaction. The lock stays valid for all the work. A "batch" of deliveries is a loop of these transactions.
+3. On error the transaction is rolled back. The failure is then recorded in a new transaction with a **conditional** update on the expected status and number of attempts, so it cannot put back to waiting a delivery that another worker has already completed. The delivery is rescheduled with an increasing wait; after 10 attempts it moves to the `DEAD` state and is visible in the operations section, from which an administrator can retry it.
+4. Consumers are idempotent: uniqueness constraints on the identifier of the event or of the entry.
+5. Every event carries a version of the payload schema; the contract is defined in [DI-22](../DESIGN_ISSUES.md#di-22--contract-of-internal-events).
+6. There is no ordering guarantee between events; consumers do not depend on it.
+7. The worker uses at most 2 connections of the pool.
 
-Intervallo di polling iniziale: 1 secondo. Il protocollo completo, con i parametri da fissare, si chiude prima di M6 in [DI-21](../DESIGN_ISSUES.md#di-21--protocollo-del-worker-delloutbox).
+Initial polling interval: 1 second. The full protocol, with the parameters to be fixed, is closed before M6 in [DI-21](../DESIGN_ISSUES.md#di-21--outbox-worker-protocol).
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| Kafka o RabbitMQ | Un componente in più da avviare e operare. Soprattutto, non elimina l'outbox: per pubblicare in modo affidabile su un broker l'evento va comunque scritto nella transazione di business. Il broker è quindi un'aggiunta successiva, alimentata dall'outbox come un consumatore in più. |
-| `@Async` o `@TransactionalEventListener` | In memoria: l'evento si perde se il processo si ferma dopo il commit. |
-| Registro eventi di Spring Modulith | Fa una cosa simile con meno codice, ma nasconde il meccanismo che il progetto vuole rendere esplicito; la riconsegna con più istanze resta da progettare. |
-| Una sola riga per evento, senza consegne per consumatore | Un consumatore lento o in errore bloccherebbe gli altri sullo stesso evento. |
-| Prelievo in blocco in una transazione ed elaborazione in transazioni separate | I lock si liberano al commit del prelievo, prima del lavoro: un secondo worker può prendere le stesse righe. |
-| Savepoint per registrare il fallimento nella stessa transazione | Il persistence context di Hibernate non torna allo stato del savepoint: un consumatore JPA lascerebbe in memoria entità già persistite. |
-| `LISTEN`/`NOTIFY` di PostgreSQL | Riduce la latenza ma non garantisce la consegna. Possibile ottimizzazione da affiancare al polling. |
-| Change data capture (Debezium) | Infrastruttura pesante per un solo database e un solo processo. |
+| Kafka or RabbitMQ | One more component to start and operate. Above all, it does not eliminate the outbox: to publish reliably to a broker, the event must still be written in the business transaction. The broker is therefore a later addition, fed by the outbox as one more consumer. |
+| `@Async` or `@TransactionalEventListener` | In memory: the event is lost if the process stops after the commit. |
+| Spring Modulith's event registry | Does something similar with less code, but hides the mechanism the project wants to make explicit; redelivery with several instances would still have to be designed. |
+| A single row per event, without deliveries per consumer | A slow or failing consumer would block the others on the same event. |
+| Bulk fetch in one transaction and processing in separate transactions | The locks are released at the commit of the fetch, before the work: a second worker can take the same rows. |
+| Savepoint to record the failure in the same transaction | Hibernate's persistence context does not go back to the state of the savepoint: a JPA consumer would leave already persisted entities in memory. |
+| PostgreSQL `LISTEN`/`NOTIFY` | Reduces latency but does not guarantee delivery. A possible optimisation alongside polling. |
+| Change data capture (Debezium) | Heavy infrastructure for a single database and a single process. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Un evento esiste se e solo se il fatto che lo genera è stato confermato.
-- Consegna *at-least-once*; poiché il consumatore scrive sullo stesso database e la marcatura avviene nella stessa transazione, gli effetti sono applicati una volta sola.
-- Consumatori indipendenti tra loro; consegne fallite visibili e ritentabili.
-- Funziona con più istanze senza coordinamento esplicito.
+- An event exists if and only if the fact that generates it has been committed.
+- *At-least-once* delivery; because the consumer writes to the same database and the marking happens in the same transaction, the effects are applied only once.
+- Consumers independent of each other; failed deliveries visible and retryable.
+- Works with several instances without explicit coordination.
 
 **Negative**
 
-- Latenza pari all'intervallo di polling.
-- Capacità limitata da quella del database, che si fa carico anche della coda.
-- Tabelle da ripulire periodicamente.
-- Il codice del worker (tentativi, attese, stati, aggiornamenti condizionali) è a carico del progetto. È un costo implementativo reale, accettato per ragioni didattiche.
+- Latency equal to the polling interval.
+- Capacity limited by that of the database, which also carries the queue.
+- Tables to clean up periodically.
+- The worker's code (attempts, waits, states, conditional updates) is the project's responsibility. It is a real implementation cost, accepted for learning purposes.
 
-## Verifica
+## Verification
 
-- Rollback della transazione di business: nessun evento (INV-17).
-- Arresto reale del processo a metà consegna: al riavvio la consegna viene ripresa e l'effetto applicato una volta (NFR-R1, RC-16).
-- Consumatore che fallisce sempre: `DEAD` dopo 10 tentativi (NFR-R2).
-- Due worker sulla stessa coda: ogni consegna elaborata una volta (RC-15).
-- Worker A fermo dopo il rollback, B completa, A riprende: la consegna resta `DONE` (RC-27).
-- Metriche: consegne in attesa, età della più vecchia, consegne `DEAD`.
+- Rollback of the business transaction: no event (INV-17).
+- Real stop of the process halfway through a delivery: on restart the delivery is picked up again and the effect applied once (NFR-R1, RC-16).
+- Consumer that always fails: `DEAD` after 10 attempts (NFR-R2).
+- Two workers on the same queue: every delivery processed once (RC-15).
+- Worker A stopped after the rollback, B completes, A resumes: the delivery stays `DONE` (RC-27).
+- Metrics: pending deliveries, age of the oldest, `DEAD` deliveries.
 
-## Note di implementazione
+## Implementation notes
 
-**M6, nucleo (migrazione `V6`). Non è tutta M6: mancano le notifiche, il monitor delle consegne e la prova con arresto reale del processo.**
+**M6, core (migration `V6`). This is not all of M6: the notifications, the delivery monitor and the proof with a real process stop are missing.**
 
-- **API** (`platform.outbox`, interfaccia con nome): `OutboxPublisher.publish(…)` con propagazione `MANDATORY`; `OutboxHandler` (nome stabile, tipo di evento, `handle`); `OutboxEvent.payload(Class)`, che ignora i campi sconosciuti con un mapper proprio, perché quello dell'applicazione li rifiuta nelle richieste; `OutboxWorker.drain()` e `pauseHandlerForThisTransaction(nome)`.
-- **Registro dei consumatori:** Spring inietta tutti i bean `OutboxHandler` come lista (`OutboxHandlers`); due consumatori con lo stesso nome fanno fallire l'avvio.
-- **Worker** (`OutboxWorkerService`), esattamente come DI-21: una transazione per consegna (`FOR UPDATE SKIP LOCKED`, consumatore, `DONE`, commit); il fallimento si registra dopo il rollback, in una nuova transazione, con `WHERE id = ? AND status = 'PENDING' AND attempts = :visti`. Una consegna alla volta: mai più di una connessione.
-- **Parametri fissati:** intervallo di polling 1 s (`@Scheduled(fixedDelay)`, su virtual thread); al più 500 consegne tentate per esecuzione, fallite comprese; attesa dopo un fallimento 2, 4, 8… secondi fino a 5 minuti; `DEAD` al 10° fallimento; in ogni transazione del worker `lock_timeout` 5 s e `statement_timeout` 30 s.
-- **Pausa di un consumatore** (per DI-27), senza tabelle di stato: ogni consegna prende in modo condiviso un lock consultivo con il nome del consumatore (`pg_try_advisory_xact_lock_shared`); chi ricostruisce lo prende in modo esclusivo per la durata della propria transazione. Così attende la consegna in corso, e il worker salta quel consumatore senza contare tentativi.
-- **Indice:** parziale su `(handler, next_attempt_at, id)` per le sole `PENDING`, perché il worker legge per consumatore.
-- **Immutabilità:** l'applicazione non può aggiornare né cancellare un evento, e di una consegna può cambiare solo le colonne di avanzamento.
-- **Evento `TransferPosted` v1:** pubblicato da `PostingService.write` nella transazione della registrazione; contratto nel [modello di dominio §15](../DOMAIN_MODEL.md#15-eventi).
-- **Verifica** (`OutboxIT`, 11 test; `LedgerEventsIT`, 4 test): INV-17; pubblicazione fuori transazione rifiutata; RC-15 con due worker su 40 eventi e con il lock della riga tenuto dal test; RC-27; NFR-R2 con orologio di test; campo sconosciuto nel payload; pausa del consumatore; privilegi.
-- **Prove di mutazione.** Senza la condizione nell'aggiornamento del fallimento: RC-27 rosso. Senza `FOR UPDATE SKIP LOCKED`: il test con il lock tenuto non termina (il worker resta in attesa della riga), fermato a mano. La stessa prova ha mostrato che la transazione che registra il fallimento non aveva limiti di attesa: ora li ha, e se non riesce a registrare lascia la consegna `PENDING` com'era.
-- **Scostamenti dichiarati.** RC-27 è provato chiamando direttamente la registrazione del fallimento dopo il completamento altrui, non con un latch tra rollback e registrazione: nel codice di produzione non c'è un punto di aggancio. RC-16 (arresto reale del processo a metà consegna) **non** è provato da un test: per questo DI-21 resta aperta.
-- **Non ancora:** pulizia delle consegne completate, monitor e nuovo tentativo manuale delle `DEAD` (M7), metriche (M9).
+- **API** (`platform.outbox`, named interface): `OutboxPublisher.publish(…)` with propagation `MANDATORY`; `OutboxHandler` (stable name, event type, `handle`); `OutboxEvent.payload(Class)`, which ignores unknown fields with its own mapper, because the application's mapper rejects them in requests; `OutboxWorker.drain()` and `pauseHandlerForThisTransaction(name)`.
+- **Consumer registry:** Spring injects all the `OutboxHandler` beans as a list (`OutboxHandlers`); two consumers with the same name make startup fail.
+- **Worker** (`OutboxWorkerService`), exactly as in DI-21: one transaction per delivery (`FOR UPDATE SKIP LOCKED`, consumer, `DONE`, commit); the failure is recorded after the rollback, in a new transaction, with `WHERE id = ? AND status = 'PENDING' AND attempts = :seen`. One delivery at a time: never more than one connection.
+- **Parameters fixed:** polling interval 1 s (`@Scheduled(fixedDelay)`, on a virtual thread); at most 500 deliveries attempted per run, failed ones included; wait after a failure 2, 4, 8… seconds up to 5 minutes; `DEAD` at the 10th failure; in every worker transaction `lock_timeout` 5 s and `statement_timeout` 30 s.
+- **Pausing a consumer** (for DI-27), without state tables: every delivery takes, in shared mode, an advisory lock named after the consumer (`pg_try_advisory_xact_lock_shared`); whoever rebuilds takes it in exclusive mode for the duration of its own transaction. This way it waits for the delivery in progress, and the worker skips that consumer without counting attempts.
+- **Index:** partial on `(handler, next_attempt_at, id)` for `PENDING` only, because the worker reads per consumer.
+- **Immutability:** the application cannot update or delete an event, and of a delivery it can change only the progress columns.
+- **Event `TransferPosted` v1:** published by `PostingService.write` in the posting transaction; contract in the [domain model §15](../DOMAIN_MODEL.md#15-events).
+- **Verification** (`OutboxIT`, 11 tests; `LedgerEventsIT`, 4 tests): INV-17; publishing outside a transaction refused; RC-15 with two workers on 40 events and with the row lock held by the test; RC-27; NFR-R2 with a test clock; unknown field in the payload; pausing a consumer; privileges.
+- **Mutation tests.** Without the condition in the failure update: RC-27 red. Without `FOR UPDATE SKIP LOCKED`: the test with the lock held does not finish (the worker keeps waiting for the row), stopped by hand. The same test showed that the transaction recording the failure had no wait limits: now it has them, and if it cannot record it leaves the delivery `PENDING` as it was.
+- **Declared deviations.** RC-27 is proved by calling the failure recording directly after someone else's completion, not with a latch between rollback and recording: the production code has no hook point for it. RC-16 (real stop of the process halfway through a delivery) is **not** proved by a test: this is why DI-21 stays open.
+- **Not yet:** cleanup of completed deliveries, monitor and manual retry of `DEAD` deliveries (M7), metrics (M9).
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Precisato che acquisizione, elaborazione e completamento avvengono nella stessa transazione; aggiunto l'aggiornamento condizionale dopo un fallimento; limitate le connessioni del worker (DI-21, DI-23). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+- **Phase 0** — Clarified that acquisition, processing and completion happen in the same transaction; added the conditional update after a failure; limited the worker's connections (DI-21, DI-23). See the [design issue register](../DESIGN_ISSUES.md).

@@ -1,392 +1,392 @@
 # Transactional Banking Simulator — Product Requirements
 
-> **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
+> **Status:** draft 1.1 · Revised after the independent review of Phase 0.
 >
-> **Documenti collegati:** [Architettura](SOFTWARE_ARCHITECTURE.md) · [Modello di dominio](DOMAIN_MODEL.md) · [Specifica API](API_SPECIFICATION.md) · [Piano di implementazione](IMPLEMENTATION_PLAN.md) · [Questioni di progettazione](DESIGN_ISSUES.md) · [ADR](adr/README.md)
+> **Related documents:** [Architecture](SOFTWARE_ARCHITECTURE.md) · [Domain model](DOMAIN_MODEL.md) · [API specification](API_SPECIFICATION.md) · [Implementation plan](IMPLEMENTATION_PLAN.md) · [Design issues](DESIGN_ISSUES.md) · [ADRs](adr/README.md)
 
-## 1. Che cos'è Transactional Banking Simulator
+## 1. What Transactional Banking Simulator is
 
-Transactional Banking Simulator è una piattaforma di digital banking **simulata**. Gestisce utenti, conti, trasferimenti di denaro fittizio, analisi delle spese, budget, notifiche e una sezione operativa per il back-office.
+Transactional Banking Simulator is a **simulated** digital banking platform. It manages users, accounts, transfers of fictitious money, spending analytics, budgets, notifications and an operations section for the back office.
 
-Il prodotto ha due committenti con esigenze diverse:
+The product has two stakeholders with different needs:
 
-- **L'utente finale simulato**, che vuole consultare i propri conti e muovere denaro in modo affidabile.
-- **Lo sviluppatore del progetto**, che vuole un sistema su cui affrontare problemi reali di concorrenza, consistenza, sicurezza e manutenzione in Java e Spring.
+- **The simulated end user**, who wants to consult their accounts and move money reliably.
+- **The developer of the project**, who wants a system on which to tackle real problems of concurrency, consistency, security and maintenance in Java and Spring.
 
-Quando le due esigenze sono in conflitto, vince la correttezza del nucleo contabile: una funzione in meno è accettabile, un saldo sbagliato no.
+When the two needs conflict, the correctness of the accounting core wins: one feature fewer is acceptable, a wrong balance is not.
 
-### 1.1 Che cosa Transactional Banking Simulator non è
+### 1.1 What Transactional Banking Simulator is not
 
-- Non è una banca reale. Non muove denaro vero e non si collega a circuiti di pagamento (SEPA, carte, PagoPA).
-- Non soddisfa né dichiara di soddisfare requisiti normativi (PSD2, antiriciclaggio, GDPR, vigilanza). Dove il progetto imita una pratica bancaria reale, lo fa a scopo didattico.
-- Non dichiara capacità prestazionali. Ogni numero su prestazioni e scalabilità compare solo dopo essere stato misurato, con l'ambiente di misura indicato.
+- It is not a real bank. It moves no real money and does not connect to payment networks (SEPA, cards, PagoPA).
+- It does not meet, or claim to meet, regulatory requirements (PSD2, anti-money laundering, GDPR, supervision). Where the project imitates a real banking practice, it does so for learning purposes.
+- It does not claim performance capabilities. Every number about performance and scalability appears only after it has been measured, with the measurement environment stated.
 
-## 2. Obiettivi del prodotto
+## 2. Product goals
 
-| ID | Obiettivo | Come si riconosce che è raggiunto |
+| ID | Goal | How to recognise that it is reached |
 |---|---|---|
-| O1 | **Correttezza contabile dimostrabile.** Il denaro simulato non si crea e non si distrugge. | La riconciliazione automatica non trova scostamenti, anche dopo i test di concorrenza. |
-| O2 | **Robustezza a concorrenza e retry.** Richieste simultanee o ripetute non producono doppie spese né duplicati. | Test automatici con richieste parallele e ripetute lasciano il sistema in uno stato coerente. |
-| O3 | **Sicurezza per ruolo e per proprietà.** Ognuno vede e modifica solo ciò che gli spetta, e le azioni rilevanti lasciano traccia. | Matrice di test ruolo × endpoint, test di accesso a risorse altrui, registro di audit consultabile. |
-| O4 | **Esperienza utente utile.** Saldi, movimenti, bonifici, analisi delle spese, budget e notifiche in un'interfaccia moderna. | I casi d'uso della sezione 4 sono eseguibili end-to-end dall'interfaccia. |
-| O5 | **Operabilità.** Chi gestisce il sistema può capire che cosa sta succedendo e intervenire. | Sezione operativa, metriche e dashboard disponibili; consegne asincrone fallite visibili e ritentabili. |
-| O6 | **Prestazioni misurate.** Il comportamento con volumi elevati è verificato, non presunto. | Rapporto di misura con dataset, hardware, scenari e risultati (milestone M10). |
-| O7 | **Apprendimento.** Ogni scelta tecnica è motivata e collegata ai meccanismi di Java e Spring. | ADR per le decisioni principali; ogni milestone elenca i concetti affrontati. |
+| O1 | **Demonstrable accounting correctness.** Simulated money is never created or destroyed. | The automatic reconciliation finds no discrepancies, even after the concurrency tests. |
+| O2 | **Robustness to concurrency and retries.** Simultaneous or repeated requests produce no double spending and no duplicates. | Automated tests with parallel and repeated requests leave the system in a consistent state. |
+| O3 | **Security by role and by ownership.** Everyone sees and modifies only what is theirs, and relevant actions leave a trail. | Role × endpoint test matrix, tests of access to someone else's resources, a queryable audit log. |
+| O4 | **A useful user experience.** Balances, movements, transfers, spending analytics, budgets and notifications in a modern interface. | The use cases of section 4 can be run end to end from the interface. |
+| O5 | **Operability.** Whoever runs the system can understand what is happening and intervene. | Operations section, metrics and dashboards available; failed asynchronous deliveries visible and retryable. |
+| O6 | **Measured performance.** Behaviour with high volumes is verified, not assumed. | A measurement report with dataset, hardware, scenarios and results (milestone M10). |
+| O7 | **Learning.** Every technical choice is justified and linked to the mechanisms of Java and Spring. | ADRs for the main decisions; every milestone lists the concepts covered. |
 
-## 3. Utenti e ruoli
+## 3. Users and roles
 
-### 3.1 Ruoli umani
+### 3.1 Human roles
 
-| Ruolo | Chi è | Che cosa può fare |
+| Role | Who it is | What it can do |
 |---|---|---|
-| **Cliente** (`CUSTOMER`) | Titolare di uno o più conti. | Gestire il proprio profilo, aprire conti, consultare saldi e movimenti, disporre bonifici dai propri conti, vedere le proprie analisi, gestire i propri budget e le proprie notifiche. |
-| **Operatore** (`OPERATOR`) | Personale di back-office. | Cercare utenti e conti, consultarne i movimenti, bloccare e sbloccare conti, registrare depositi e prelievi, stornare trasferimenti, consultare l'audit e lo stato dell'elaborazione asincrona. Non può disporre bonifici a nome di un cliente. |
-| **Amministratore** (`ADMIN`) | Responsabile tecnico della piattaforma. | Tutto ciò che può fare l'operatore, più gestione dei ruoli, abilitazione e disabilitazione utenti, retry manuale delle consegne fallite, ricostruzione delle proiezioni, avvio del simulatore. |
+| **Customer** (`CUSTOMER`) | Holder of one or more accounts. | Manage their profile, open accounts, consult balances and movements, order transfers from their own accounts, see their analytics, manage their budgets and notifications. |
+| **Operator** (`OPERATOR`) | Back-office staff. | Search users and accounts, consult their movements, block and unblock accounts, record deposits and withdrawals, reverse transfers, consult the audit and the state of asynchronous processing. Cannot order transfers on behalf of a customer. |
+| **Administrator** (`ADMIN`) | Technical owner of the platform. | Everything the operator can do, plus role management, enabling and disabling users, manual retry of failed deliveries, rebuilding the projections, starting the simulator. |
 
-Un utente può avere più ruoli. Chi si registra da solo riceve il ruolo `CUSTOMER`; gli altri ruoli li assegna un amministratore.
+A user can have several roles. Whoever signs up alone receives the `CUSTOMER` role; the other roles are assigned by an administrator.
 
-### 3.2 Attori non umani
+### 3.2 Non-human actors
 
-| Attore | Ruolo nel sistema |
+| Actor | Role in the system |
 |---|---|
-| **Simulatore** | Genera controparti fittizie e movimenti realistici (stipendi, affitti, spese), perché analisi e budget abbiano dati su cui lavorare. |
-| **Worker asincrono** | Consegna gli eventi di dominio ai moduli interessati (notifiche, proiezione analytics). |
-| **Scheduler** | Avvia i lavori periodici: riconciliazione, pulizia dei dati scaduti. |
+| **Simulator** | Generates fictitious counterparties and realistic movements (salaries, rent, spending), so that analytics and budgets have data to work on. |
+| **Asynchronous worker** | Delivers domain events to the interested modules (notifications, analytics projection). |
+| **Scheduler** | Starts the periodic jobs: reconciliation, cleanup of expired data. |
 
-## 4. Casi d'uso principali
+## 4. Main use cases
 
-| ID | Caso d'uso | Attore | Esito atteso |
+| ID | Use case | Actor | Expected outcome |
 |---|---|---|---|
-| UC-01 | Registrarsi e accedere | Cliente | L'utente ottiene una sessione e la mantiene senza reinserire la password a ogni ricarica. |
-| UC-02 | Aprire un conto | Cliente | Viene creato un conto con numero univoco e saldo zero. |
-| UC-03 | Consultare saldo e movimenti | Cliente | L'utente vede il saldo e scorre lo storico, anche molto lungo, senza rallentamenti legati alla profondità. |
-| UC-04 | Disporre un bonifico interno | Cliente | Il denaro passa dal conto ordinante al conto beneficiario in modo atomico. |
-| UC-05 | Verificare il beneficiario | Cliente | Prima di confermare, l'utente vede a chi appartiene il numero di conto inserito. |
-| UC-06 | Analizzare le spese | Cliente | L'utente vede le uscite per categoria e l'andamento di entrate e uscite nel tempo. |
-| UC-07 | Gestire i budget | Cliente | L'utente fissa un limite mensile per categoria e vede quanto ne ha consumato. |
-| UC-08 | Ricevere notifiche | Cliente | L'utente viene informato di accrediti, bonifici eseguiti e soglie di budget superate. |
-| UC-09 | Registrare un deposito o un prelievo | Operatore | Il conto viene accreditato o addebitato con contropartita su un conto di sistema. |
-| UC-10 | Bloccare o sbloccare un conto | Operatore | Il conto bloccato non può più essere movimentato dai clienti. |
-| UC-11 | Stornare un trasferimento | Operatore | Viene registrato un movimento uguale e contrario; l'originale resta immutato. |
-| UC-12 | Consultare l'audit | Operatore | L'operatore ricostruisce chi ha fatto che cosa e quando. |
-| UC-13 | Monitorare il sistema | Amministratore | L'amministratore vede eventi in coda, consegne fallite ed esito delle riconciliazioni. |
-| UC-14 | Generare dati simulati | Amministratore | Il sistema viene popolato con utenti demo e storico realistico. |
+| UC-01 | Sign up and sign in | Customer | The user obtains a session and keeps it without re-entering the password at every reload. |
+| UC-02 | Open an account | Customer | An account is created with a unique number and a zero balance. |
+| UC-03 | Consult balance and movements | Customer | The user sees the balance and scrolls the history, even a very long one, without slowdowns tied to depth. |
+| UC-04 | Order an internal transfer | Customer | The money moves from the payer's account to the payee's account atomically. |
+| UC-05 | Check the payee | Customer | Before confirming, the user sees whom the entered account number belongs to. |
+| UC-06 | Analyse spending | Customer | The user sees outgoings by category and the trend of income and outgoings over time. |
+| UC-07 | Manage budgets | Customer | The user sets a monthly limit per category and sees how much of it has been used. |
+| UC-08 | Receive notifications | Customer | The user is informed of credits, executed transfers and exceeded budget thresholds. |
+| UC-09 | Record a deposit or a withdrawal | Operator | The account is credited or debited with the counter-entry on a system account. |
+| UC-10 | Block or unblock an account | Operator | A blocked account can no longer be moved by customers. |
+| UC-11 | Reverse a transfer | Operator | An equal and opposite movement is recorded; the original stays unchanged. |
+| UC-12 | Consult the audit | Operator | The operator reconstructs who did what and when. |
+| UC-13 | Monitor the system | Administrator | The administrator sees queued events, failed deliveries and the outcome of reconciliations. |
+| UC-14 | Generate simulated data | Administrator | The system is populated with demo users and a realistic history. |
 
-## 5. Decisioni di prodotto nate dall'analisi critica
+## 5. Product decisions from the critical analysis
 
-L'idea iniziale lasciava aperti quattro punti. Le risposte seguenti condizionano tutti i requisiti.
+The initial idea left four points open. The following answers shape all the requirements.
 
-1. **Il cuore è il motore di ledger e trasferimenti.** Le altre aree (analytics, budget, notifiche, sezione operativa) si costruiscono sopra il ledger e hanno priorità più bassa. Senza questa gerarchia il progetto diventerebbe un CRUD largo e superficiale.
-2. **Il denaro entra ed esce solo tramite conti di sistema.** Un deposito non è un incremento del saldo: è un trasferimento da un conto di sistema che rappresenta il mondo esterno. Così vale sempre un'invariante verificabile: la somma di tutti i saldi, per valuta, è zero.
-3. **Il simulatore è una funzionalità, non un accessorio.** Con pochi bonifici manuali tra utenti demo, analisi e budget sarebbero vuoti. Il simulatore fornisce controparti (datore di lavoro, supermercato, padrone di casa) e uno storico plausibile.
-4. **"Volumi elevati" significa "misurato su volumi elevati".** Il prodotto include un caricatore di volume e un rapporto di misura; non include promesse.
+1. **The core is the ledger and transfer engine.** The other areas (analytics, budgets, notifications, operations section) are built on top of the ledger and have lower priority. Without this hierarchy the project would become a broad, shallow CRUD.
+2. **Money enters and leaves only through system accounts.** A deposit is not an increment of the balance: it is a transfer from a system account that represents the outside world. This way a verifiable invariant always holds: the sum of all balances, per currency, is zero.
+3. **The simulator is a feature, not an accessory.** With a few manual transfers between demo users, analytics and budgets would be empty. The simulator provides counterparties (employer, supermarket, landlord) and a plausible history.
+4. **"High volumes" means "measured on high volumes".** The product includes a volume loader and a measurement report; it includes no promises.
 
-## 6. Requisiti funzionali
+## 6. Functional requirements
 
-Priorità secondo MoSCoW: **M** (Must) indispensabile per la v1, **S** (Should) previsto nella v1 e sacrificabile solo se il tempo non basta, **C** (Could) da fare se avanza tempo. La colonna *Milestone* rimanda al [piano](IMPLEMENTATION_PLAN.md).
+Priority according to MoSCoW: **M** (Must) indispensable for v1, **S** (Should) planned for v1 and sacrificed only if time runs out, **C** (Could) to do if time is left. The *Milestone* column refers to the [plan](IMPLEMENTATION_PLAN.md).
 
-### 6.1 Identità e accesso
+### 6.1 Identity and access
 
-| ID | Requisito | Priorità | Milestone |
+| ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-ID-01 | Registrazione con email, password e nome completo. | M | M2 |
-| FR-ID-02 | Accesso con email e password; emissione di un access token breve e di un refresh token. | M | M2 |
-| FR-ID-03 | Rinnovo della sessione con rotazione del refresh token a ogni uso. | M | M2 |
-| FR-ID-04 | Rilevamento del riuso di un refresh token già ruotato, con revoca dell'intera famiglia di token. | M | M5 |
-| FR-ID-05 | Uscita con revoca del refresh token. | M | M2 |
-| FR-ID-06 | Blocco temporaneo dell'accesso dopo 5 tentativi falliti consecutivi. | S | M5 |
-| FR-ID-07 | Cambio password con revoca di tutte le sessioni attive. | S | M5 |
-| FR-ID-08 | Lettura e modifica del proprio profilo (nome). | S | M5 |
-| FR-ID-09 | Assegnazione dei ruoli e abilitazione o disabilitazione di un utente da parte dell'amministratore. | S | M7 |
-| FR-ID-10 | Revoca atomica delle sessioni: uscita, riuso rilevato, cambio password, disabilitazione e cambio ruoli impediscono i rinnovi successivi, anche con richieste concorrenti. | M | M2 (meccanismo), M5 |
+| FR-ID-01 | Sign-up with email, password and full name. | M | M2 |
+| FR-ID-02 | Sign-in with email and password; issue of a short-lived access token and of a refresh token. | M | M2 |
+| FR-ID-03 | Session renewal with rotation of the refresh token at every use. | M | M2 |
+| FR-ID-04 | Detection of the reuse of an already rotated refresh token, with revocation of the whole token family. | M | M5 |
+| FR-ID-05 | Sign-out with revocation of the refresh token. | M | M2 |
+| FR-ID-06 | Temporary lockout of the sign-in after 5 consecutive failed attempts. | S | M5 |
+| FR-ID-07 | Password change with revocation of all active sessions. | S | M5 |
+| FR-ID-08 | Reading and changing one's own profile (name). | S | M5 |
+| FR-ID-09 | Role assignment and enabling or disabling a user by the administrator. | S | M7 |
+| FR-ID-10 | Atomic revocation of sessions: sign-out, detected reuse, password change, disabling and role change prevent subsequent renewals, even with concurrent requests. | M | M2 (mechanism), M5 |
 
-### 6.2 Conti
+### 6.2 Accounts
 
-| ID | Requisito | Priorità | Milestone |
+| ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-AC-01 | Apertura di un conto (`CHECKING` o `SAVINGS`), fino a 5 conti per utente. | M | M3 |
-| FR-AC-02 | Elenco dei propri conti con saldo corrente. | M | M3 |
-| FR-AC-03 | Dettaglio di un conto. | M | M3 |
-| FR-AC-04 | Estratto dei movimenti con paginazione a cursore e filtri per periodo e direzione. | M | M3 |
-| FR-AC-05 | Blocco e sblocco di un conto da parte dell'operatore, con motivazione. | S | M7 |
-| FR-AC-06 | Chiusura di un conto a saldo zero. | C | — |
+| FR-AC-01 | Opening an account (`CHECKING` or `SAVINGS`), up to 5 accounts per user. | M | M3 |
+| FR-AC-02 | List of one's own accounts with the current balance. | M | M3 |
+| FR-AC-03 | Account detail. | M | M3 |
+| FR-AC-04 | Statement of movements with cursor pagination and filters by period and direction. | M | M3 |
+| FR-AC-05 | Blocking and unblocking an account by the operator, with a reason. | S | M7 |
+| FR-AC-06 | Closing an account with a zero balance. | C | — |
 
-### 6.3 Trasferimenti
+### 6.3 Transfers
 
-| ID | Requisito | Priorità | Milestone |
+| ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-TR-01 | Bonifico interno tra due conti nella stessa valuta, identificando il beneficiario dal numero di conto. Il conto di sistema `WORLD` non può essere beneficiario di un bonifico disposto da un cliente. | M | M1, M3 |
-| FR-TR-02 | Ogni bonifico genera due registrazioni contabili immutabili di pari importo (addebito e accredito). | M | M1 |
-| FR-TR-03 | Rifiuto del bonifico se i fondi sono insufficienti, se un conto non è attivo o se le valute differiscono. | M | M1 |
-| FR-TR-04 | Idempotenza: la stessa richiesta ripetuta con la stessa chiave produce un solo trasferimento e, per almeno 24 ore, la stessa risposta della prima esecuzione. | M | M3 |
-| FR-TR-05 | Causale libera (fino a 140 caratteri) e categoria opzionale. | M | M3 |
-| FR-TR-06 | Dettaglio di un trasferimento, visibile a ordinante, beneficiario e operatori. | M | M3 |
-| FR-TR-07 | Verifica del beneficiario: dato un numero di conto, il sistema mostra il nome mascherato dell'intestatario. | S | M3 (API), M5 (interfaccia) |
-| FR-TR-08 | Deposito e prelievo registrati dall'operatore con contropartita su conto di sistema. | M | M1 (motore), M7 (API) |
-| FR-TR-09 | Storno di un trasferimento da parte dell'operatore, al più una volta per trasferimento. | S | M7 |
-| FR-TR-10 | Verifica dell'esito di un'operazione sensibile tramite la sua chiave, senza ripeterla. L'interfaccia recupera le operazioni con esito incerto dopo un ricaricamento o una chiusura della pagina, senza conservare nel browser i dati finanziari. | M | M3 (API), M4 (interfaccia) |
+| FR-TR-01 | Internal transfer between two accounts in the same currency, identifying the payee by account number. The `WORLD` system account cannot be the payee of a transfer ordered by a customer. | M | M1, M3 |
+| FR-TR-02 | Every transfer generates two immutable ledger entries of equal amount (debit and credit). | M | M1 |
+| FR-TR-03 | Refusal of the transfer if funds are insufficient, if an account is not active or if the currencies differ. | M | M1 |
+| FR-TR-04 | Idempotency: the same request repeated with the same key produces a single transfer and, for at least 24 hours, the same response as the first execution. | M | M3 |
+| FR-TR-05 | Free-text description (up to 140 characters) and optional category. | M | M3 |
+| FR-TR-06 | Transfer detail, visible to payer, payee and operators. | M | M3 |
+| FR-TR-07 | Payee check: given an account number, the system shows the holder's masked name. | S | M3 (API), M5 (interface) |
+| FR-TR-08 | Deposit and withdrawal recorded by the operator with the counter-entry on a system account. | M | M1 (engine), M7 (API) |
+| FR-TR-09 | Reversal of a transfer by the operator, at most once per transfer. | S | M7 |
+| FR-TR-10 | Checking the outcome of a sensitive operation through its key, without repeating it. The interface recovers operations with an uncertain outcome after a reload or after the page is closed, without keeping financial data in the browser. | M | M3 (API), M4 (interface) |
 
-### 6.4 Analisi e budget
+### 6.4 Analytics and budgets
 
-| ID | Requisito | Priorità | Milestone |
+| ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-AN-01 | Spese del mese suddivise per categoria, con quota percentuale. | S | M8 |
-| FR-AN-02 | Andamento mensile di entrate, uscite e saldo netto sugli ultimi N mesi. | S | M8 (livello 2) |
-| FR-AN-03 | I giroconti tra conti dello stesso utente non contano come spesa né come entrata. | S | M8 |
-| FR-AN-04 | Budget mensile per categoria: creazione, modifica, eliminazione, stato di avanzamento. | S | M8 (livello 2) |
-| FR-AN-05 | Avviso al superamento dell'80% e del 100% di un budget, esattamente una volta per soglia e per mese. | C | M8 (livello 2) |
-| FR-AN-06 | Ricategorizzazione manuale di un movimento. | C | — |
+| FR-AN-01 | Spending of the month by category, with percentage share. | S | M8 |
+| FR-AN-02 | Monthly trend of income, outgoings and net balance over the last N months. | S | M8 (level 2) |
+| FR-AN-03 | Transfers between accounts of the same user count neither as spending nor as income. | S | M8 |
+| FR-AN-04 | Monthly budget per category: creation, change, deletion, progress. | S | M8 (level 2) |
+| FR-AN-05 | Alert when 80% and 100% of a budget are exceeded, exactly once per threshold and per month. | C | M8 (level 2) |
+| FR-AN-06 | Manual recategorisation of a movement. | C | — |
 
-### 6.5 Notifiche
+### 6.5 Notifications
 
-| ID | Requisito | Priorità | Milestone |
+| ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-NO-01 | Notifica in-app per accredito ricevuto e per bonifico eseguito. | S | M6 |
-| FR-NO-02 | Elenco delle notifiche, conteggio delle non lette, marcatura come lette. | S | M6 |
-| FR-NO-03 | Notifica di sicurezza quando viene rilevato il riuso di un refresh token. | C | M6 |
+| FR-NO-01 | In-app notification for a credit received and for a transfer executed. | S | M6 |
+| FR-NO-02 | List of notifications, count of unread ones, marking as read. | S | M6 |
+| FR-NO-03 | Security notification when the reuse of a refresh token is detected. | C | M6 |
 
-### 6.6 Operatività, audit e simulazione
+### 6.6 Operations, audit and simulation
 
-| ID | Requisito | Priorità | Milestone |
+| ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-AU-01 | Registro di audit in sola aggiunta per azioni di business e di sicurezza. | M | M5 |
-| FR-OP-01 | Ricerca di utenti e conti, con consultazione dei movimenti di qualunque conto. | S | M7 |
-| FR-OP-02 | Consultazione filtrata del registro di audit. | S | M7 |
-| FR-OP-03 | Stato dell'elaborazione asincrona: eventi in attesa, consegne fallite, retry manuale. | S | M7 |
-| FR-OP-04 | Riconciliazione contabile avviabile su richiesta e pianificata, con storico degli esiti. | M | M1 (verifica), M7 (API e UI) |
-| FR-OP-05 | Ricostruzione della proiezione analytics a partire dal ledger. | S | M8 |
-| FR-SI-01 | Dati demo minimi: utenti con ruoli diversi e conti con fondi iniziali. | M | M4 |
-| FR-SI-02 | Generatore di storico realistico su più mesi tramite controparti simulate. | S | M8 |
-| FR-SI-03 | Caricatore di volume per i test prestazionali. | S | M10 |
+| FR-AU-01 | Append-only audit log for business and security actions. | M | M5 |
+| FR-OP-01 | Search of users and accounts, with consultation of the movements of any account. | S | M7 |
+| FR-OP-02 | Filtered consultation of the audit log. | S | M7 |
+| FR-OP-03 | State of asynchronous processing: pending events, failed deliveries, manual retry. | S | M7 |
+| FR-OP-04 | Accounting reconciliation that can be started on demand and scheduled, with a history of outcomes. | M | M1 (check), M7 (API and UI) |
+| FR-OP-05 | Rebuild of the analytics projection from the ledger. | S | M8 |
+| FR-SI-01 | Minimal demo data: users with different roles and accounts with initial funds. | M | M4 |
+| FR-SI-02 | Generator of a realistic history over several months through simulated counterparties. | S | M8 |
+| FR-SI-03 | Volume loader for the performance tests. | S | M10 |
 
-## 7. Requisiti non funzionali
+## 7. Non-functional requirements
 
-### 7.1 Correttezza e consistenza
+### 7.1 Correctness and consistency
 
-| ID | Requisito | Verifica |
+| ID | Requirement | Verification |
 |---|---|---|
-| NFR-C1 | Un trasferimento è atomico: o sono registrati addebito, accredito e aggiornamento dei due saldi, o non è registrato nulla. | Test di integrazione con errore iniettato a metà transazione. |
-| NFR-C2 | Il saldo di un conto cliente non scende mai sotto il minimo consentito, nemmeno con richieste concorrenti. | Test con N thread sullo stesso conto; vincolo `CHECK` sul database. |
-| NFR-C3 | Dopo qualunque test di concorrenza la riconciliazione non trova scostamenti. | La riconciliazione gira alla fine di ogni test di concorrenza. |
-| NFR-C4 | La stessa richiesta ripetuta con la stessa chiave di idempotenza produce un solo effetto e, entro la finestra di 24 ore, la stessa risposta byte per byte. | Test con 20 richieste identiche in parallelo; confronto dei corpi. |
-| NFR-C5 | Registrazioni contabili, audit e colonne identificative dei conti non sono modificabili né cancellabili dall'applicazione. | L'utente database dell'applicazione non ha i privilegi necessari; un test lo prova. |
-| NFR-C6 | La struttura della partita doppia (un addebito sull'ordinante e un accredito sul beneficiario, con importo e valuta del trasferimento) è imposta dal database, anche in presenza di difetti del codice. | Scritture errate deliberate con l'utente applicativo falliscono al commit. |
-| NFR-C7 | Quando il client rinuncia ad attendere, l'esito sul server è già deciso; un esito incerto non produce mai un secondo effetto. | Test sulla gerarchia dei tempi; test di risposta persa con verifica dell'esito. |
+| NFR-C1 | A transfer is atomic: either debit, credit and the update of the two balances are recorded, or nothing is. | Integration test with an error injected halfway through the transaction. |
+| NFR-C2 | The balance of a customer account never drops below the allowed minimum, not even with concurrent requests. | Test with N threads on the same account; `CHECK` constraint in the database. |
+| NFR-C3 | After any concurrency test the reconciliation finds no discrepancies. | The reconciliation runs at the end of every concurrency test. |
+| NFR-C4 | The same request repeated with the same idempotency key produces a single effect and, within the 24-hour window, the same response byte for byte. | Test with 20 identical requests in parallel; comparison of the bodies. |
+| NFR-C5 | Ledger entries, audit and the identifying columns of accounts cannot be modified or deleted by the application. | The application's database user lacks the necessary privileges; a test proves it. |
+| NFR-C6 | The structure of double entry (one debit on the payer and one credit on the payee, with the transfer's amount and currency) is enforced by the database, even in the presence of defects in the code. | Deliberately wrong writes with the application user fail at commit. |
+| NFR-C7 | When the client gives up waiting, the outcome on the server is already decided; an uncertain outcome never produces a second effect. | Tests on the hierarchy of timeouts; lost-response test with outcome check. |
 
-### 7.2 Sicurezza
+### 7.2 Security
 
-| ID | Requisito | Verifica |
+| ID | Requirement | Verification |
 |---|---|---|
-| NFR-S1 | Le password sono conservate solo come hash Argon2id. | Revisione dello schema; test sul formato dell'hash. |
-| NFR-S2 | Access token di 10 minuti con profilo verificato (algoritmo, emittente, destinatario, claim obbligatorie); refresh token opaco, conservato come hash, ruotato a ogni uso; revoca atomica per sessione o per versione di sicurezza. | Test di profilo, scadenza, rotazione, riuso e revoca concorrente. |
-| NFR-S3 | Un utente non può leggere né modificare risorse altrui; il sistema risponde come se la risorsa non esistesse. | Test di accesso incrociato su ogni endpoint con identificatore. |
-| NFR-S4 | Ogni endpoint dichiara i ruoli ammessi; per impostazione predefinita tutto è negato. | Matrice di test ruolo × endpoint. |
-| NFR-S5 | Nessun segreto nel repository né nei log (password, token, chiavi). | Revisione; test sui log degli endpoint di autenticazione. |
-| NFR-S6 | Ogni input è validato al confine dell'API; le query usano solo parametri. | Test di validazione; revisione delle query native. |
-| NFR-S7 | Gli endpoint di autenticazione sono protetti da limitazione di frequenza e da un limite agli hash simultanei. | Test del limite agli hash; test manuale documentato sul reverse proxy. |
-| NFR-S8 | Le operazioni privilegiate e quelle che muovono denaro rifiutano un access token emesso prima di un cambio di ruoli, di un cambio password o di una disabilitazione. | Test con un token conservato e poi superato (M5). |
+| NFR-S1 | Passwords are stored only as Argon2id hashes. | Schema review; test on the hash format. |
+| NFR-S2 | 10-minute access token with a verified profile (algorithm, issuer, audience, mandatory claims); opaque refresh token, stored as a hash, rotated at every use; atomic revocation per session or per security version. | Tests of profile, expiry, rotation, reuse and concurrent revocation. |
+| NFR-S3 | A user cannot read or modify someone else's resources; the system answers as if the resource did not exist. | Cross-access tests on every endpoint with an identifier. |
+| NFR-S4 | Every endpoint declares the allowed roles; by default everything is denied. | Role × endpoint test matrix. |
+| NFR-S5 | No secrets in the repository or in the logs (passwords, tokens, keys). | Review; tests on the logs of the authentication endpoints. |
+| NFR-S6 | Every input is validated at the API boundary; queries use parameters only. | Validation tests; review of native queries. |
+| NFR-S7 | The authentication endpoints are protected by rate limiting and by a limit on simultaneous hashes. | Hash limit test; documented manual test on the reverse proxy. |
+| NFR-S8 | Privileged operations and those that move money refuse an access token issued before a role change, a password change or a disabling. | Test with a token kept and then outdated (M5). |
 
-Il progetto non dichiara che il sistema sia "sicuro": dichiara quali controlli sono implementati e come sono verificati.
+The project does not claim that the system is "secure": it states which controls are implemented and how they are verified.
 
-### 7.3 Prestazioni e scalabilità
+### 7.3 Performance and scalability
 
-Le soglie numeriche sono **provvisorie**: servono a far fallire un test, non a descrivere il sistema. Vanno confermate o riviste dopo la prima misura (M10).
+The numeric thresholds are **provisional**: they exist to make a test fail, not to describe the system. They must be confirmed or revised after the first measurement (M10).
 
-| ID | Requisito | Verifica |
+| ID | Requirement | Verification |
 |---|---|---|
-| NFR-P1 | Il costo di una pagina dell'estratto conto senza filtri non dipende dalla profondità della pagina. Per l'estratto filtrato è un obiettivo, non una garanzia, finché non è misurato. | `EXPLAIN (ANALYZE, BUFFERS)` a profondità diverse su un dataset di almeno 5 milioni di movimenti, anche con distribuzioni sbilanciate e filtri rari. |
-| NFR-P2 | Le query di analytics per un utente leggono solo le righe di quell'utente nel periodo richiesto. | Piano di esecuzione sullo stesso dataset. |
-| NFR-P3 | Test di carico con scenari dichiarati; soglia provvisoria: p95 di `POST /transfers` sotto 300 ms con 50 utenti virtuali. | Scenari k6; risultati nel rapporto di misura con hardware indicato. |
-| NFR-P4 | Il ritardo dell'elaborazione asincrona è osservabile e, in condizioni normali, dell'ordine dei secondi. | Metrica dell'età dell'evento più vecchio in attesa. |
-| NFR-SC1 | Le istanze applicative non conservano stato in memoria tra una richiesta e l'altra. | Due istanze dietro reverse proxy superano gli stessi test funzionali (M11, livello 2). Se il livello 2 non viene completato, il requisito resta "da verificare". |
-| NFR-SC2 | Con più istanze, nessun evento asincrono viene elaborato due volte negli effetti e nessun lavoro pianificato produce risultati duplicati. | Test con due worker concorrenti (M6) e con due contesti applicativi (M7); con due istanze reali in M11 (livello 2). |
+| NFR-P1 | The cost of a page of the unfiltered statement does not depend on the depth of the page. For the filtered statement it is a goal, not a guarantee, until it is measured. | `EXPLAIN (ANALYZE, BUFFERS)` at different depths on a dataset of at least 5 million movements, including skewed distributions and rare filters. |
+| NFR-P2 | The analytics queries for a user read only that user's rows in the requested period. | Execution plan on the same dataset. |
+| NFR-P3 | Load tests with declared scenarios; provisional threshold: p95 of `POST /transfers` below 300 ms with 50 virtual users. | k6 scenarios; results in the measurement report with the hardware stated. |
+| NFR-P4 | The delay of asynchronous processing is observable and, in normal conditions, of the order of seconds. | Metric of the age of the oldest waiting event. |
+| NFR-SC1 | Application instances keep no state in memory between one request and the next. | Two instances behind a reverse proxy pass the same functional tests (M11, level 2). If level 2 is not completed, the requirement stays "to be verified". |
+| NFR-SC2 | With several instances, no asynchronous event is processed twice in its effects and no scheduled job produces duplicate results. | Tests with two concurrent workers (M6) and with two application contexts (M7); with two real instances in M11 (level 2). |
 
-### 7.4 Affidabilità e osservabilità
+### 7.4 Reliability and observability
 
-| ID | Requisito | Verifica |
+| ID | Requirement | Verification |
 |---|---|---|
-| NFR-R1 | Un evento di dominio registrato non va perso se il processo si interrompe. | Test che interrompe l'elaborazione e controlla la riconsegna. |
-| NFR-R2 | Le consegne fallite vengono ritentate con attesa crescente e, dopo 10 tentativi, messe da parte e rese visibili. | Test con un consumatore che fallisce sempre. |
-| NFR-R3 | L'arresto dell'applicazione completa le richieste in corso prima di chiudere. | Test manuale documentato. |
-| NFR-O1 | Log strutturati in JSON con identificativo di richiesta e, se presente, identificativo utente. | Revisione dell'output; test su una richiesta campione. |
-| NFR-O2 | Metriche tecniche e di business esposte in formato Prometheus, con dashboard versionate. | Dashboard Grafana avviate da Docker Compose. |
-| NFR-O3 | Endpoint di salute distinti per "processo vivo" e "pronto a ricevere traffico". | Chiamata agli endpoint con database acceso e spento. |
+| NFR-R1 | A recorded domain event is not lost if the process stops. | A test that interrupts the processing and checks the redelivery. |
+| NFR-R2 | Failed deliveries are retried with an increasing wait and, after 10 attempts, set aside and made visible. | Test with a consumer that always fails. |
+| NFR-R3 | Shutting down the application completes the requests in progress before closing. | Documented manual test. |
+| NFR-O1 | Structured JSON logs with the request identifier and, if present, the user identifier. | Review of the output; test on a sample request. |
+| NFR-O2 | Technical and business metrics exposed in Prometheus format, with versioned dashboards. | Grafana dashboards started by Docker Compose. |
+| NFR-O3 | Separate health endpoints for "process alive" and "ready to receive traffic". | Calls to the endpoints with the database up and down. |
 
-### 7.5 Manutenibilità e usabilità
+### 7.5 Maintainability and usability
 
-| ID | Requisito | Verifica |
+| ID | Requirement | Verification |
 |---|---|---|
-| NFR-M1 | I confini tra moduli sono verificati automaticamente. | Test di architettura in CI. |
-| NFR-M2 | Lo schema del database evolve solo tramite migrazioni versionate. | Avvio da database vuoto in CI. |
-| NFR-M3 | Ogni invariante del dominio ha almeno un test che fallisce se l'invariante viene violata. | Tabella invarianti → test nel [modello di dominio](DOMAIN_MODEL.md). |
-| NFR-M4 | I tipi usati dal frontend derivano dal contratto OpenAPI generato dal backend. | Controllo di allineamento tra tipi generati e versionati: in locale fino a M5, poi in CI. |
-| NFR-M5 | L'intero sistema si avvia in locale con un solo comando. | `docker compose up` da repository appena clonato (da M5). La demo del nucleo si avvia seguendo il README. |
-| NFR-U1 | Interfaccia in italiano, utilizzabile da tastiera e leggibile su schermi da 360 px in su. | Verifica manuale con lista di controllo; WCAG 2.1 AA come riferimento, senza certificazione. |
-| NFR-U2 | Ogni errore mostrato all'utente dice che cosa è successo e che cosa può fare. | Revisione dei messaggi associati ai codici di errore. |
+| NFR-M1 | The boundaries between modules are verified automatically. | Architecture test in CI. |
+| NFR-M2 | The database schema evolves only through versioned migrations. | Start from an empty database in CI. |
+| NFR-M3 | Every domain invariant has at least one test that fails if the invariant is violated. | Invariants → tests table in the [domain model](DOMAIN_MODEL.md). |
+| NFR-M4 | The types used by the front end derive from the OpenAPI contract generated by the backend. | Alignment check between generated and versioned types: locally until M5, then in CI. |
+| NFR-M5 | The whole system starts locally with a single command. | `docker compose up` from a freshly cloned repository (from M5). The core demo starts by following the README. |
+| NFR-U1 | Interface in Italian, usable from the keyboard and readable on screens from 360 px up. | Manual check with a checklist; WCAG 2.1 AA as a reference, without certification. |
+| NFR-U2 | Every error shown to the user says what happened and what they can do. | Review of the messages associated with the error codes. |
 
-## 8. User stories e criteri di accettazione
+## 8. User stories and acceptance criteria
 
-I criteri sono scritti come esempi verificabili. I codici di errore sono definiti nella [specifica API](API_SPECIFICATION.md).
+The criteria are written as verifiable examples. The error codes are defined in the [API specification](API_SPECIFICATION.md).
 
-### US-01 — Registrazione
-*Come visitatore voglio registrarmi con email e password, per poter aprire un conto.*
+### US-01 — Sign-up
+*As a visitor I want to sign up with email and password, so that I can open an account.*
 
-- Dato un indirizzo email non ancora registrato e una password di almeno 12 caratteri, quando invio la registrazione, allora ricevo conferma e posso accedere.
-- Data un'email già registrata (anche con maiuscole diverse), quando invio la registrazione, allora ricevo l'errore `EMAIL_ALREADY_REGISTERED` e nessun utente viene creato.
-- Data una password più corta di 12 caratteri, quando invio la registrazione, allora ricevo un errore di validazione che indica il campo.
+- Given an email address not yet registered and a password of at least 12 characters, when I submit the sign-up, then I receive a confirmation and can sign in.
+- Given an already registered email (even with different capitalisation), when I submit the sign-up, then I receive the error `EMAIL_ALREADY_REGISTERED` and no user is created.
+- Given a password shorter than 12 characters, when I submit the sign-up, then I receive a validation error that names the field.
 
-### US-02 — Sessione
-*Come cliente voglio restare autenticato mentre uso l'applicazione, senza reinserire la password a ogni ricarica.*
+### US-02 — Session
+*As a customer I want to stay authenticated while I use the application, without re-entering the password at every reload.*
 
-- Date credenziali corrette, quando accedo, allora ricevo un access token e il browser riceve un cookie di refresh non leggibile da JavaScript.
-- Dato un access token scaduto e un refresh token valido, quando l'applicazione chiede il rinnovo, allora ricevo un nuovo access token e il refresh token precedente smette di valere.
-- Dato un refresh token già usato, quando viene presentato di nuovo oltre la finestra di tolleranza, allora tutte le sessioni della stessa famiglia vengono revocate e l'evento finisce nell'audit.
-- Date credenziali errate per 5 volte consecutive, quando riprovo, allora l'accesso resta bloccato per 15 minuti anche con la password giusta.
-- Date due schede aperte che rinnovano la sessione nello stesso momento, quando entrambe ricevono la risposta, allora nessuna delle due viene disconnessa (M5).
-- Data una sessione revocata mentre un'altra richiesta la sta rinnovando, quando la revoca è confermata, allora nessun token di quella sessione permette più di rinnovarla.
+- Given correct credentials, when I sign in, then I receive an access token and the browser receives a refresh cookie not readable by JavaScript.
+- Given an expired access token and a valid refresh token, when the application asks for renewal, then I receive a new access token and the previous refresh token stops being valid.
+- Given an already used refresh token, when it is presented again beyond the tolerance window, then all the sessions of the same family are revoked and the event ends up in the audit.
+- Given wrong credentials 5 consecutive times, when I try again, then the sign-in stays locked for 15 minutes even with the right password.
+- Given two open tabs renewing the session at the same moment, when both receive the response, then neither is signed out (M5).
+- Given a session revoked while another request is renewing it, when the revocation is committed, then no token of that session allows renewing it any more.
 
-### US-03 — Apertura conto
-*Come cliente voglio aprire un conto, per ricevere e inviare denaro.*
+### US-03 — Account opening
+*As a customer I want to open an account, to receive and send money.*
 
-- Dato un cliente con meno di 5 conti, quando apre un conto, allora ottiene un conto attivo con saldo zero e numero univoco.
-- Dato un cliente con 5 conti, quando ne apre un altro, allora riceve `ACCOUNT_LIMIT_REACHED`, anche se due richieste arrivano nello stesso istante.
+- Given a customer with fewer than 5 accounts, when they open an account, then they get an active account with a zero balance and a unique number.
+- Given a customer with 5 accounts, when they open another one, then they receive `ACCOUNT_LIMIT_REACHED`, even if two requests arrive at the same instant.
 
-### US-04 — Saldo e movimenti
-*Come cliente voglio vedere saldo e movimenti dei miei conti, per sapere come sto usando il denaro.*
+### US-04 — Balance and movements
+*As a customer I want to see the balance and movements of my accounts, to know how I am using my money.*
 
-- Dato un conto con movimenti, quando apro l'estratto, allora vedo i movimenti dal più recente, ciascuno con importo, direzione, controparte, causale e saldo risultante.
-- Dato un estratto lungo, quando scorro verso il basso, allora le pagine successive arrivano senza duplicati né salti, anche se nel frattempo arrivano nuovi movimenti.
-- Dato l'identificativo di un conto non mio, quando ne chiedo i movimenti, allora ricevo "non trovato".
+- Given an account with movements, when I open the statement, then I see the movements newest first, each with amount, direction, counterparty, description and resulting balance.
+- Given a long statement, when I scroll down, then the following pages arrive without duplicates or gaps, even if new movements arrive in the meantime.
+- Given the identifier of an account that is not mine, when I ask for its movements, then I receive "not found".
 
-### US-05 — Bonifico
-*Come cliente voglio trasferire denaro a un altro conto, sapendo che l'operazione o riesce del tutto o non avviene.*
+### US-05 — Transfer
+*As a customer I want to transfer money to another account, knowing that the operation either succeeds completely or does not happen.*
 
-- Dato un conto con 100,00 € e un beneficiario valido, quando dispongo 30,00 €, allora il mio saldo diventa 70,00 €, quello del beneficiario aumenta di 30,00 € e compaiono un addebito e un accredito collegati allo stesso trasferimento.
-- Dato un conto con 100,00 €, quando dispongo 100,01 €, allora ricevo `INSUFFICIENT_FUNDS` e nessun saldo cambia.
-- Dato un conto con 100,00 €, quando partono insieme due bonifici da 80,00 €, allora ne riesce esattamente uno.
-- Dato un conto bloccato (mio o del beneficiario), quando dispongo un bonifico, allora viene rifiutato.
-- Dato un importo con più decimali di quelli previsti dalla valuta, quando lo invio, allora viene rifiutato e non arrotondato.
-- Dato il conto di sistema `WORLD` come beneficiario, quando dispongo un bonifico, allora viene rifiutato e nessun saldo cambia.
+- Given an account with €100.00 and a valid payee, when I order €30.00, then my balance becomes €70.00, the payee's increases by €30.00, and a debit and a credit linked to the same transfer appear.
+- Given an account with €100.00, when I order €100.01, then I receive `INSUFFICIENT_FUNDS` and no balance changes.
+- Given an account with €100.00, when two transfers of €80.00 start together, then exactly one succeeds.
+- Given a blocked account (mine or the payee's), when I order a transfer, then it is refused.
+- Given an amount with more decimals than the currency allows, when I send it, then it is refused, not rounded.
+- Given the `WORLD` system account as payee, when I order a transfer, then it is refused and no balance changes.
 
-### US-06 — Retry sicuro
-*Come cliente voglio poter ripetere un bonifico dopo un errore di rete, senza rischiare di pagare due volte.*
+### US-06 — Safe retry
+*As a customer I want to be able to repeat a transfer after a network error, without risking paying twice.*
 
-- Data una richiesta di bonifico andata a buon fine, quando la ripeto con la stessa chiave di idempotenza e lo stesso contenuto entro 24 ore, allora ricevo la stessa risposta, byte per byte, e non viene creato un secondo trasferimento.
-- Data la stessa chiave con un contenuto diverso, quando invio la richiesta, allora ricevo `IDEMPOTENCY_KEY_REUSED`.
-- Date 20 richieste identiche inviate in parallelo, quando terminano, allora esiste un solo trasferimento.
-- Dato un bonifico la cui risposta si è persa, quando ricarico o riapro la pagina, allora l'applicazione lo mostra come "esito da verificare", ne chiede l'esito al server e non invia un nuovo bonifico senza la mia conferma esplicita.
-- Dato un bonifico ancora in elaborazione, quando ne verifico l'esito, allora vedo "in elaborazione" e non mi viene proposto di ripeterlo.
-- Dato un bonifico mai arrivato al server, quando sono passati almeno 60 secondi dall'invio, allora l'applicazione lo mostra come "non eseguito" e posso disporlo di nuovo.
-- Dato un bonifico da verificare, quando ispeziono il `localStorage` del browser, allora trovo solo la chiave, il tipo di operazione e l'istante, senza importo né beneficiario.
+- Given a transfer request that succeeded, when I repeat it with the same idempotency key and the same content within 24 hours, then I receive the same response, byte for byte, and no second transfer is created.
+- Given the same key with different content, when I send the request, then I receive `IDEMPOTENCY_KEY_REUSED`.
+- Given 20 identical requests sent in parallel, when they finish, then a single transfer exists.
+- Given a transfer whose response was lost, when I reload or reopen the page, then the application shows it as "outcome to be checked", asks the server for the outcome and does not send a new transfer without my explicit confirmation.
+- Given a transfer still being processed, when I check its outcome, then I see "processing" and I am not offered to repeat it.
+- Given a transfer that never reached the server, when at least 60 seconds have passed since sending, then the application shows it as "not executed" and I can order it again.
+- Given a transfer to be checked, when I inspect the browser's `localStorage`, then I find only the key, the type of operation and the instant, without amount or payee.
 
-### US-07 — Verifica del beneficiario
-*Come cliente voglio vedere a chi appartiene un numero di conto prima di confermare, per non sbagliare destinatario.*
+### US-07 — Payee check
+*As a customer I want to see whom an account number belongs to before confirming, so as not to pick the wrong recipient.*
 
-- Dato un numero di conto esistente, quando lo inserisco, allora vedo nome e iniziale del cognome dell'intestatario.
-- Dato un numero con cifre di controllo errate, quando lo inserisco, allora l'errore viene segnalato prima dell'invio.
+- Given an existing account number, when I enter it, then I see the holder's first name and the initial of their surname.
+- Given a number with wrong check digits, when I enter it, then the error is reported before sending.
 
-### US-08 — Analisi delle spese
-*Come cliente voglio vedere dove vanno i miei soldi, per decidere dove risparmiare.*
+### US-08 — Spending analytics
+*As a customer I want to see where my money goes, to decide where to save.*
 
-- Dati movimenti in uscita in un mese, quando apro l'analisi del mese, allora vedo il totale per categoria e la quota di ciascuna.
-- Dato un giroconto tra due miei conti, quando apro l'analisi, allora non compare né tra le spese né tra le entrate.
-- Dato un bonifico appena eseguito, quando apro l'analisi, allora lo trovo entro pochi secondi (l'analisi è aggiornata in modo asincrono).
+- Given outgoing movements in a month, when I open the month's analytics, then I see the total per category and the share of each.
+- Given a transfer between two of my accounts, when I open the analytics, then it appears neither among spending nor among income.
+- Given a transfer just executed, when I open the analytics, then I find it within a few seconds (the analytics are updated asynchronously).
 
 ### US-09 — Budget
-*Come cliente voglio fissare un limite mensile per categoria, per tenere sotto controllo le spese.*
+*As a customer I want to set a monthly limit per category, to keep spending under control.*
 
-- Dato un budget di 400,00 € per `GROCERIES` e spese per 340,00 € nel mese, quando apro i budget, allora vedo l'85% consumato e lo stato `WARNING`.
-- Dato un budget già esistente per una categoria, quando ne creo un altro per la stessa categoria, allora ricevo `BUDGET_ALREADY_EXISTS`.
-- Dato un budget modificato in due schede, quando salvo la seconda modifica, allora ricevo `CONCURRENT_MODIFICATION` invece di sovrascrivere la prima.
+- Given a budget of €400.00 for `GROCERIES` and spending of €340.00 in the month, when I open the budgets, then I see 85% used and the status `WARNING`.
+- Given a budget that already exists for a category, when I create another one for the same category, then I receive `BUDGET_ALREADY_EXISTS`.
+- Given a budget modified in two tabs, when I save the second change, then I receive `CONCURRENT_MODIFICATION` instead of overwriting the first.
 
-### US-10 — Notifiche
-*Come cliente voglio essere avvisato quando ricevo denaro.*
+### US-10 — Notifications
+*As a customer I want to be notified when I receive money.*
 
-- Dato un bonifico in arrivo, quando viene registrato, allora entro pochi secondi trovo una notifica con importo e ordinante.
-- Data una consegna dell'evento ripetuta dal sistema, quando viene rielaborata, allora non compare una seconda notifica.
+- Given an incoming transfer, when it is recorded, then within a few seconds I find a notification with amount and payer.
+- Given a delivery of the event repeated by the system, when it is processed again, then no second notification appears.
 
-### US-11 — Deposito e prelievo allo sportello
-*Come operatore voglio registrare un deposito o un prelievo su un conto cliente.*
+### US-11 — Counter deposit and withdrawal
+*As an operator I want to record a deposit or a withdrawal on a customer account.*
 
-- Dato un conto attivo, quando registro un deposito di 500,00 €, allora il saldo aumenta di 500,00 € e il conto di sistema `WORLD` diminuisce dello stesso importo.
-- Dato un cliente senza ruolo operatore, quando chiama l'endpoint di deposito, allora riceve "accesso negato".
+- Given an active account, when I record a deposit of €500.00, then the balance increases by €500.00 and the `WORLD` system account decreases by the same amount.
+- Given a customer without the operator role, when they call the deposit endpoint, then they receive "access denied".
 
-### US-12 — Blocco di un conto
-*Come operatore voglio bloccare un conto sospetto.*
+### US-12 — Blocking an account
+*As an operator I want to block a suspicious account.*
 
-- Dato un conto attivo, quando lo blocco indicando il motivo, allora i bonifici in uscita e in entrata disposti dai clienti vengono rifiutati e l'azione compare nell'audit con il mio identificativo.
-- Dato un bonifico in corso sullo stesso conto nello stesso istante, quando arriva il blocco, allora il bonifico o si completa prima del blocco o viene rifiutato: non esiste uno stato intermedio.
+- Given an active account, when I block it stating the reason, then outgoing and incoming transfers ordered by customers are refused and the action appears in the audit with my identifier.
+- Given a transfer in progress on the same account at the same instant, when the block arrives, then the transfer either completes before the block or is refused: no intermediate state exists.
 
-### US-13 — Storno
-*Come operatore voglio annullare gli effetti di un trasferimento errato senza cancellarne la traccia.*
+### US-13 — Reversal
+*As an operator I want to cancel the effects of a wrong transfer without erasing its trail.*
 
-- Dato un trasferimento, quando lo storno, allora viene creato un nuovo trasferimento di tipo `REVERSAL` con conti invertiti e l'originale resta invariato.
-- Dato un trasferimento già stornato, quando lo storno di nuovo (anche in parallelo), allora ricevo `TRANSFER_ALREADY_REVERSED`.
+- Given a transfer, when I reverse it, then a new transfer of type `REVERSAL` is created with the accounts inverted and the original stays unchanged.
+- Given a transfer already reversed, when I reverse it again (even in parallel), then I receive `TRANSFER_ALREADY_REVERSED`.
 
 ### US-14 — Audit
-*Come operatore voglio ricostruire chi ha fatto che cosa.*
+*As an operator I want to reconstruct who did what.*
 
-- Data un'azione di business andata a buon fine, quando cerco nell'audit, allora trovo attore, azione, risorsa, esito, data e identificativo di richiesta.
-- Dato un accesso fallito o negato, quando cerco nell'audit, allora trovo l'evento anche se nessun dato è stato modificato.
-- Dato un tentativo di leggere il conto di un altro utente, quando il sistema risponde `404`, allora il tentativo compare comunque nell'audit, con attore, risorsa richiesta e identificativo di richiesta, senza dati del titolare (M5).
+- Given a successful business action, when I search the audit, then I find actor, action, resource, outcome, date and request identifier.
+- Given a failed or denied sign-in, when I search the audit, then I find the event even if no data was modified.
+- Given an attempt to read another user's account, when the system answers `404`, then the attempt still appears in the audit, with actor, requested resource and request identifier, without data about the holder (M5).
 
-### US-15 — Monitoraggio operativo
-*Come amministratore voglio sapere se l'elaborazione asincrona e la contabilità sono in salute.*
+### US-15 — Operational monitoring
+*As an administrator I want to know whether asynchronous processing and accounting are healthy.*
 
-- Data una consegna fallita 10 volte, quando apro il monitor, allora la vedo tra le consegne `DEAD` con l'ultimo errore e posso ritentarla.
-- Data una riconciliazione eseguita, quando ne apro l'esito, allora vedo il numero di conti controllati e l'elenco degli eventuali scostamenti.
+- Given a delivery that failed 10 times, when I open the monitor, then I see it among the `DEAD` deliveries with the last error and can retry it.
+- Given a reconciliation that has run, when I open its outcome, then I see the number of accounts checked and the list of any discrepancies.
 
-## 9. Ambito della prima release e roadmap
+## 9. Scope of the first release and roadmap
 
-### 9.1 Demo del nucleo (fine della Fase 1)
+### 9.1 Core demo (end of Phase 1)
 
-È una milestone indipendente e verificabile, con criteri propri e un tag dedicato. Il piano ne descrive i criteri e i punti di controllo.
+It is an independent, verifiable milestone, with its own criteria and a dedicated tag. The plan describes its criteria and checkpoints.
 
-Fetta verticale che dimostra il nucleo:
+A vertical slice that demonstrates the core:
 
-- Registrazione, accesso e rinnovo della sessione.
-- Apertura conto ed elenco conti con saldo.
-- Bonifico con chiave di idempotenza, risposta salvata e replay identico.
-- Recupero di un'operazione con esito incerto dopo un ricaricamento della pagina.
-- Estratto movimenti con paginazione a cursore.
-- Dati demo minimi (due clienti con fondi iniziali), creati da un seed idempotente.
-- `./mvnw verify` verde in locale, compresi test di concorrenza, test dei vincoli del database e riconciliazione.
+- Sign-up, sign-in and session renewal.
+- Account opening and list of accounts with balance.
+- Transfer with idempotency key, saved response and identical replay.
+- Recovery of an operation with an uncertain outcome after a page reload.
+- Statement of movements with cursor pagination.
+- Minimal demo data (two customers with initial funds), created by an idempotent seed.
+- `./mvnw verify` green locally, including concurrency tests, database constraint tests and reconciliation.
 
-Fuori dalla demo, ma dentro la v1: verifica del beneficiario nell'interfaccia (l'API c'è già), nginx e limiti di frequenza, controllo del contratto OpenAPI in CI.
+Outside the demo, but inside v1: payee check in the interface (the API already exists), nginx and rate limits, check of the OpenAPI contract in CI.
 
 ### 9.2 Release v1
 
-La v1 ha due livelli.
+v1 has two levels.
 
-**Livello 1, impegno della v1.** Tutti i requisiti **M**, più:
+**Level 1, the commitment of v1.** All the **M** requirements, plus:
 
-- sicurezza avanzata e audit (M5);
-- outbox e notifiche (M6);
-- sezione operativa con API complete e interfaccia essenziale (M7);
-- proiezione analytics, spese per categoria, ricostruzione e simulatore (M8);
-- osservabilità (M9);
-- misure su volume e carico (M10);
-- README e test end-to-end (M11).
+- advanced security and audit (M5);
+- outbox and notifications (M6);
+- operations section with complete APIs and an essential interface (M7);
+- analytics projection, spending by category, rebuild and simulator (M8);
+- observability (M9);
+- volume and load measurements (M10);
+- README and end-to-end tests (M11).
 
-**Livello 2, se la velocità osservata lo consente**, in quest'ordine: esecuzione con due istanze; andamento mensile (FR-AN-02); interfaccia operativa completa; budget e avvisi (FR-AN-04, FR-AN-05).
+**Level 2, if the observed velocity allows it**, in this order: running with two instances; monthly trend (FR-AN-02); complete operations interface; budgets and alerts (FR-AN-04, FR-AN-05).
 
-**Ordine di rinuncia**, inverso: budget e avvisi → ampiezza dell'interfaccia operativa → analytics oltre le spese per categoria → esecuzione con due istanze → caricatore di volume ridotto (1 milione di registrazioni invece di 5). Un requisito rinviato si segna come **"rinviato"**, con la motivazione, mai come "soddisfatto". Il nucleo contabile, l'idempotenza, la sicurezza e l'audit non si riducono.
+**Order of what to give up**, in reverse: budgets and alerts → breadth of the operations interface → analytics beyond spending by category → running with two instances → reduced volume loader (1 million entries instead of 5). A postponed requirement is marked as **"postponed"**, with the reason, never as "met". The accounting core, idempotency, security and audit are not reduced.
 
-### 9.3 Roadmap oltre la v1
+### 9.3 Roadmap beyond v1
 
-Ogni voce entra in lavorazione solo quando si verifica la condizione indicata. Senza quella condizione sarebbe complessità non giustificata.
+Each item enters development only when the stated condition occurs. Without that condition it would be unjustified complexity.
 
-| Evoluzione | Condizione d'ingresso |
+| Evolution | Entry condition |
 |---|---|
-| Message broker (Kafka o RabbitMQ) alimentato dall'outbox | Un consumatore esterno al monolite, oppure un ritardo dell'outbox misurato e non riducibile via polling. |
-| Cache o limitazione di frequenza distribuita (Redis) | Una lettura calda misurata che il database non regge, oppure limiti per utente da condividere tra istanze. |
-| Notifiche in tempo reale (SSE o WebSocket) | Il polling risulta inadeguato per l'esperienza d'uso o troppo costoso per il carico misurato. |
-| Multi-valuta con cambio | Decisione di prodotto; richiede tassi, arrotondamenti e conti di transito. |
-| Bonifici programmati e ricorrenti | Decisione di prodotto; è una risorsa distinta dal trasferimento, che resta un fatto già avvenuto. |
-| Limiti operativi giornalieri per conto | Decisione di prodotto; il lock sul conto ordinante li rende già serializzabili. |
-| Autenticazione a due fattori, identity provider esterno (OIDC) | Necessità di single sign-on o di un secondo canale di verifica. |
-| Partizionamento del ledger, repliche in lettura | Tabelle e piani di esecuzione misurati che mostrano un degrado reale. |
-| Kubernetes e deploy su cloud | Necessità di alta disponibilità o di scalare oltre una singola macchina. |
-| Estrazione di un modulo in servizio separato | Esigenze di scalabilità o rilascio indipendenti, dimostrate. |
-| Elementi del livello 2 non completati nella v1 (due istanze, andamento mensile, interfaccia operativa completa, budget e avvisi) | Tempo residuo dopo la v1; restano segnati come "rinviati". |
-| Ricategorizzazione dei movimenti, chiusura conto, export dell'estratto | Tempo residuo dopo la v1. |
+| Message broker (Kafka or RabbitMQ) fed by the outbox | A consumer outside the monolith, or a measured outbox delay that polling cannot reduce. |
+| Distributed cache or rate limiting (Redis) | A measured hot read that the database cannot sustain, or per-user limits to share between instances. |
+| Real-time notifications (SSE or WebSocket) | Polling turns out to be inadequate for the user experience or too expensive for the measured load. |
+| Multi-currency with exchange | A product decision; requires rates, rounding and transit accounts. |
+| Scheduled and recurring transfers | A product decision; it is a resource distinct from the transfer, which remains a fact that has already happened. |
+| Daily operating limits per account | A product decision; the lock on the payer's account already makes them serialisable. |
+| Two-factor authentication, external identity provider (OIDC) | A need for single sign-on or for a second verification channel. |
+| Ledger partitioning, read replicas | Measured tables and execution plans that show real degradation. |
+| Kubernetes and cloud deployment | A need for high availability or for scaling beyond a single machine. |
+| Extraction of a module into a separate service | Demonstrated needs for independent scaling or release. |
+| Level 2 items not completed in v1 (two instances, monthly trend, complete operations interface, budgets and alerts) | Time left after v1; they stay marked as "postponed". |
+| Recategorisation of movements, account closure, statement export | Time left after v1. |

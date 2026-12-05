@@ -1,129 +1,129 @@
-# ADR-0008 — JWT di breve durata e refresh token a rotazione
+# ADR-0008 — Short-lived JWTs and rotating refresh tokens
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Una SPA deve autenticare l'utente verso un'API servita da istanze senza stato. La sessione deve:
+An SPA must authenticate the user against an API served by stateless instances. The session must:
 
-- sopravvivere al ricaricamento della pagina;
-- essere revocabile (uscita, cambio password, disabilitazione, cambio ruoli, furto sospetto), anche con richieste concorrenti;
-- non esporre credenziali riutilizzabili a script iniettati nella pagina.
+- survive a page reload;
+- be revocable (sign-out, password change, disabling, role change, suspected theft), even with concurrent requests;
+- not expose reusable credentials to scripts injected into the page.
 
-Il progetto vuole inoltre rendere visibile il funzionamento di Spring Security.
+The project also wants to make the workings of Spring Security visible.
 
-## Decisione
+## Decision
 
 ### Access token
 
-JWT di 10 minuti, che la SPA tiene in memoria e invia nell'header `Authorization`. L'applicazione lo valida con il supporto *resource server* di Spring Security, secondo questo profilo:
+A 10-minute JWT, which the SPA keeps in memory and sends in the `Authorization` header. The application validates it with Spring Security's *resource server* support, according to this profile:
 
-| Elemento | Regola |
+| Element | Rule |
 |---|---|
-| Algoritmo | Solo `RS256`; qualunque altro valore, compreso `none`, è rifiutato. |
-| Header | `typ: at+jwt`; `kid` che identifica la chiave pubblica. |
-| `iss` | Valore fisso configurato per l'applicazione; deve coincidere. |
-| `aud` | Valore fisso dell'API; deve essere presente. |
-| `sub` | Identificativo dell'utente. |
-| `iat`, `exp` | Obbligatori; `exp` = `iat` + 10 minuti; tolleranza sull'orologio di 30 secondi. |
-| `jti` | Identificativo unico del token. |
-| `roles` | Elenco di ruoli noti; un ruolo sconosciuto rende il token non valido. |
-| `av` | `security_version` dell'utente al momento dell'emissione. |
+| Algorithm | `RS256` only; any other value, including `none`, is refused. |
+| Header | `typ: at+jwt`; `kid` identifying the public key. |
+| `iss` | A fixed value configured for the application; it must match. |
+| `aud` | The API's fixed value; it must be present. |
+| `sub` | The user's identifier. |
+| `iat`, `exp` | Mandatory; `exp` = `iat` + 10 minutes; clock tolerance of 30 seconds. |
+| `jti` | Unique identifier of the token. |
+| `roles` | List of known roles; an unknown role makes the token invalid. |
+| `av` | The user's `security_version` at the time of issue. |
 
-Il client non interpreta il token: lo tratta come una stringa opaca.
+The client does not interpret the token: it treats it as an opaque string.
 
-### Refresh token e sessioni
+### Refresh tokens and sessions
 
-- **Refresh token:** valore casuale opaco di 256 bit, salvato solo come hash SHA-256, nel cookie `fb_refresh` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`). Scade dopo 7 giorni di inattività.
-- **Famiglia di sessione:** ogni accesso crea una famiglia, con la `security_version` dell'utente e una scadenza assoluta di 30 giorni. I refresh token sono anelli della sua catena.
-- **Validità:** un refresh token vale solo se non è consumato né scaduto, la famiglia non è revocata né scaduta, la versione della famiglia coincide con quella corrente dell'utente e l'utente è attivo.
-- **Rotazione:** il rinnovo legge famiglia e utente con `FOR SHARE`, consuma il token con un `UPDATE` condizionale ed emette un successore nella stessa famiglia.
-- **Revoca atomica:** revocare significa aggiornare una sola riga, quella della famiglia (uscita, riuso) oppure la `security_version` dell'utente (cambio password, disabilitazione, cambio ruoli). Un successore creato in concorrenza con la revoca nasce già inutilizzabile.
-- **Riuso:** un token consumato da meno di 10 secondi è una collisione tra schede e riceve `401 REFRESH_TOKEN_ROTATED`, senza revoca e senza `Set-Cookie`. Oltre la tolleranza è un riuso: la famiglia viene revocata, con voce di audit e notifica di sicurezza. Il coordinamento tra schede è in [DI-18](../DESIGN_ISSUES.md#di-18--rinnovo-della-sessione-tra-più-schede).
-- **Protezioni del cookie:** rinnovo e uscita richiedono un header `Origin` presente e uguale all'origine dell'applicazione. Le risposte che contengono token hanno `Cache-Control: no-store`.
+- **Refresh token:** an opaque random value of 256 bits, stored only as a SHA-256 hash, in the `fb_refresh` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`). It expires after 7 days of inactivity.
+- **Session family:** every sign-in creates a family, with the user's `security_version` and an absolute expiry of 30 days. The refresh tokens are links of its chain.
+- **Validity:** a refresh token is valid only if it is neither consumed nor expired, the family is neither revoked nor expired, the family's version matches the user's current one and the user is active.
+- **Rotation:** the renewal reads family and user with `FOR SHARE`, consumes the token with a conditional `UPDATE` and issues a successor in the same family.
+- **Atomic revocation:** revoking means updating a single row, that of the family (sign-out, reuse) or the user's `security_version` (password change, disabling, role change). A successor created concurrently with the revocation is born already unusable.
+- **Reuse:** a token consumed less than 10 seconds ago is a collision between tabs and receives `401 REFRESH_TOKEN_ROTATED`, without revocation and without `Set-Cookie`. Beyond the tolerance it is a reuse: the family is revoked, with an audit record and a security notification. Coordination between tabs is in [DI-18](../DESIGN_ISSUES.md#di-18--session-renewal-across-several-tabs).
+- **Cookie protections:** renewal and sign-out require an `Origin` header that is present and equal to the application's origin. Responses containing tokens have `Cache-Control: no-store`.
 
-### Credenziali e accesso
+### Credentials and sign-in
 
-- **Password:** Argon2id tramite `DelegatingPasswordEncoder`, con parametri scelti in M2 secondo le raccomandazioni OWASP correnti e misurando il tempo sulla macchina.
-- **Limite agli hash:** un semaforo limita gli hash simultanei; oltre il limite l'accesso risponde subito `503`.
-- **Accesso senza finestre:** la password si verifica fuori transazione. Poi, nella transazione che crea la sessione, l'utente si rilegge con `FOR SHARE` e si controlla che hash, versione e stato non siano cambiati nel frattempo.
-- **Esiti negativi che modificano lo stato** (tentativi falliti, blocco, revoca per riuso): i casi d'uso restituiscono un risultato (`sealed interface`) e confermano la modifica. Il controller traduce in `401` o `429` fuori dalla transazione. Un'eccezione annullerebbe proprio la modifica di sicurezza.
-- **Forza bruta:** blocco di 15 minuti dopo 5 tentativi falliti, con contatore nel database; limiti di frequenza su nginx.
+- **Passwords:** Argon2id through `DelegatingPasswordEncoder`, with parameters chosen in M2 according to the current OWASP recommendations and by measuring the time on the machine.
+- **Hash limit:** a semaphore limits simultaneous hashes; beyond the limit the sign-in answers `503` immediately.
+- **Sign-in without windows:** the password is verified outside a transaction. Then, in the transaction that creates the session, the user is re-read with `FOR SHARE` and the hash, version and status are checked not to have changed in the meantime.
+- **Negative outcomes that change state** (failed attempts, lockout, revocation for reuse): the use cases return a result (`sealed interface`) and commit the change. The controller translates it into `401` or `429` outside the transaction. An exception would roll back precisely the security change.
+- **Brute force:** a 15-minute lockout after 5 failed attempts, with a counter in the database; rate limits on nginx.
 
-### Chiavi di firma
+### Signing keys
 
-Fornite dalla configurazione, mai generate all'avvio, così che riavvii e più istanze condividano le stesse chiavi.
+Supplied by the configuration, never generated at startup, so that restarts and several instances share the same keys.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| Keycloak o altro identity provider (OIDC) | Più vicino a una banca reale. Costa circa un giorno di configurazione e nasconde la catena dei filtri, che è ciò che si vuole capire. La validazione come resource server resterebbe identica: è l'evoluzione naturale. |
-| Sessione lato server con cookie | Più semplice e con revoca immediata. Con più istanze richiede un archivio di sessioni condiviso, e insegna meno del modello a token, il più diffuso nelle architetture a servizi. |
-| JWT a lunga durata senza refresh | Un token rubato varrebbe per giorni e non sarebbe revocabile. |
-| Token in `localStorage` | Leggibile da qualunque script iniettato. |
-| HS256 (chiave simmetrica) | Più semplice, e sufficiente con un solo emittente che è anche l'unico verificatore. RS256 costa poco in più e permette a un futuro verificatore esterno di validare i token senza poterli firmare. |
-| Refresh token come JWT | Non serve che sia autodescrittivo: va comunque cercato nel database per la rotazione e la revoca. |
-| Revoca aggiornando tutte le righe dei token della famiglia | Un `UPDATE` vede solo le righe esistenti all'inizio dell'istruzione: un successore inserito in concorrenza sfuggirebbe alla revoca. |
-| Verifica dello stato dell'utente su ogni richiesta | Elimina la finestra dei 10 minuti, ma aggiunge una lettura a ogni richiesta. Si applica solo alle operazioni privilegiate ([DI-19](../DESIGN_ISSUES.md#di-19--verifica-corrente-delle-autorizzazioni)). |
-| `noRollbackFor` sulle eccezioni di autenticazione | Fragile: basta un'eccezione diversa per perdere la modifica, e il comportamento non è visibile nella firma del metodo. |
+| Keycloak or another identity provider (OIDC) | Closer to a real bank. It costs about a day of configuration and hides the filter chain, which is what the project wants to understand. Validation as a resource server would stay identical: it is the natural evolution. |
+| Server-side session with a cookie | Simpler and with immediate revocation. With several instances it requires a shared session store, and teaches less than the token model, the most common in service architectures. |
+| Long-lived JWT without refresh | A stolen token would be valid for days and could not be revoked. |
+| Token in `localStorage` | Readable by any injected script. |
+| HS256 (symmetric key) | Simpler, and sufficient with a single issuer that is also the only verifier. RS256 costs little more and allows a future external verifier to validate tokens without being able to sign them. |
+| Refresh token as a JWT | It does not need to be self-describing: it must be looked up in the database anyway for rotation and revocation. |
+| Revocation by updating all the token rows of the family | An `UPDATE` sees only the rows that exist at the start of the statement: a successor inserted concurrently would escape the revocation. |
+| Checking the user's status on every request | Eliminates the 10-minute window, but adds a read to every request. Applied only to privileged operations ([DI-19](../DESIGN_ISSUES.md#di-19--current-check-of-authorisations)). |
+| `noRollbackFor` on authentication exceptions | Fragile: a different exception is enough to lose the change, and the behaviour is not visible in the method signature. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Istanze senza stato: ogni istanza valida l'access token da sola, con un profilo che rifiuta token emessi per altri usi.
-- Revoca atomica anche con richieste concorrenti.
-- Un refresh token rubato e usato viene scoperto alla prima collisione con il legittimo proprietario.
-- Il refresh token non è accessibile a JavaScript.
+- Stateless instances: every instance validates the access token by itself, with a profile that refuses tokens issued for other uses.
+- Atomic revocation even with concurrent requests.
+- A refresh token that is stolen and used is discovered at the first collision with the legitimate owner.
+- The refresh token is not accessible to JavaScript.
 
 **Negative**
 
-- **La revoca non è immediata per gli access token già emessi:** uscita, cambio password, disabilitazione e cambio ruoli valgono per quei token solo alla scadenza, cioè al più dopo 10 minuti. Il blocco dei conti **non** copre questo rischio, perché un operatore può agire anche sui conti bloccati e disabilitare un cliente non blocca i suoi conti. Da M5 le operazioni privilegiate e quelle che muovono denaro confrontano la claim `av` con la versione corrente ([DI-19](../DESIGN_ISSUES.md#di-19--verifica-corrente-delle-autorizzazioni)). Per le letture dei propri dati la finestra resta, documentata.
-- Un cambio di ruoli invalida anche le sessioni in corso: l'utente deve rifare l'accesso. È accettato, perché i cambi di ruolo sono rari.
-- Più parti mobili di una sessione: famiglie, versioni, rotazione, tolleranza, pulizia.
-- Se la risposta vincente di un rinnovo si perde del tutto, dopo la tolleranza il token consumato viene trattato come riuso: logout e notifica di sicurezza. È un falso positivo raro e dichiarato.
-- Argon2id costa memoria e CPU per ogni accesso; il semaforo ne limita la concorrenza, a costo di rifiutare accessi durante un picco.
-- La rotazione delle chiavi di firma (più chiavi pubbliche attive insieme) non è implementata nella v1; il `kid` la rende possibile in seguito.
+- **Revocation is not immediate for access tokens already issued:** sign-out, password change, disabling and role change apply to those tokens only at expiry, that is after at most 10 minutes. Blocking accounts does **not** cover this risk, because an operator can act on blocked accounts too and disabling a customer does not block their accounts. From M5, privileged operations and those that move money compare the `av` claim with the current version ([DI-19](../DESIGN_ISSUES.md#di-19--current-check-of-authorisations)). For reads of one's own data the window remains, documented.
+- A role change also invalidates the sessions in progress: the user has to sign in again. This is accepted, because role changes are rare.
+- More moving parts than a session: families, versions, rotation, tolerance, cleanup.
+- If the winning response of a renewal is lost entirely, after the tolerance the consumed token is treated as a reuse: sign-out and security notification. It is a rare, declared false positive.
+- Argon2id costs memory and CPU for every sign-in; the semaphore limits its concurrency, at the cost of refusing sign-ins during a peak.
+- Rotation of the signing keys (several public keys active together) is not implemented in v1; the `kid` makes it possible later.
 
-## Verifica
+## Verification
 
-- Profilo del token: firma alterata, algoritmo diverso o `none`, `typ`, `iss` o `aud` errati, claim mancanti, token non ancora valido o scaduto: tutti rifiutati.
-- Rotazione: il token precedente non vale più.
-- Rinnovo contro revoca, in entrambi gli ordini (RC-23); accesso contro cambio di password o disabilitazione (RC-24).
-- Rinnovi paralleli: un solo successore, nessuna revoca, nessun cookie cancellato (RC-11).
-- Riuso oltre la tolleranza: famiglia revocata, verificata da una nuova connessione, voce di audit presente.
-- Contatore dei tentativi esatto con richieste parallele e confermato nonostante la risposta `401` (RC-12).
-- Limite agli hash: accessi oltre il limite rifiutati con `503`.
-- `Origin` assente, `null` o diverso: `403`.
-- Matrice ruolo × endpoint; test di accesso incrociato; formato `{argon2}` degli hash salvati.
-- Da M5: token di un operatore conservato e poi superato, rifiutato sulle operazioni privilegiate.
+- Token profile: altered signature, different algorithm or `none`, wrong `typ`, `iss` or `aud`, missing claims, token not yet valid or expired: all refused.
+- Rotation: the previous token is no longer valid.
+- Renewal against revocation, in both orders (RC-23); sign-in against password change or disabling (RC-24).
+- Parallel renewals: a single successor, no revocation, no cookie deleted (RC-11).
+- Reuse beyond the tolerance: family revoked, verified from a new connection, audit record present.
+- Attempt counter exact with parallel requests and committed despite the `401` response (RC-12).
+- Hash limit: sign-ins beyond the limit refused with `503`.
+- `Origin` missing, `null` or different: `403`.
+- Role × endpoint matrix; cross-access tests; `{argon2}` format of the stored hashes.
+- From M5: an operator's token kept and then outdated, refused on privileged operations.
 
-## Note di implementazione
+## Implementation notes
 
-**M5 (blocco e riuso; la decisione non cambia).**
+**M5 (lockout and reuse; the decision does not change).**
 
-- **Blocco** (`UserStore.recordFailedLogin`): un solo `UPDATE … RETURNING` conta il fallimento e, al 5° consecutivo, imposta `locked_until` e azzera il contatore; nelle espressioni di `SET` PostgreSQL legge la riga precedente, quindi le due `CASE` vedono lo stesso valore. La clausola `WHERE locked_until IS NULL OR locked_until <= :now` fa sì che un fallimento durante il blocco non cambi nulla. Con il blocco attivo l'accesso non calcola l'hash. Il ricontrollo `FOR SHARE` nella transazione della sessione copre un blocco confermato mentre l'hash era in corso. Rischi residui (blocco deliberato, enumerazione) in [DI-34](../DESIGN_ISSUES.md#di-34--blocco-deliberato-ed-enumerazione-tramite-il-blocco).
-- **Riuso** (`AuthenticationService.consumedAgain`): la revoca per riuso è un `UPDATE` condizionale della famiglia, **senza** leggerla prima `FOR SHARE`. Due riusi simultanei che prendessero entrambi il lock condiviso e poi volessero scrivere si attenderebbero a vicenda: deadlock, `40P01`. La mutazione che aggiunge il `FOR SHARE` fa fallire `RefreshReuseIT`.
-- **`consume()` che non aggiorna nulla** significa che un'altra richiesta ha appena consumato lo stesso token: è `REFRESH_TOKEN_ROTATED`, non un errore.
-- **Tolleranza** misurata con il `Clock` dell'applicazione su `consumed_at`, così i test la verificano spostando l'orologio di test (9 s e 11 s).
-- **Non ancora implementati:** voce di audit e notifica di sicurezza per `REUSE_DETECTED` e per il blocco (i moduli `audit` e `notifications` sono vuoti); limiti di frequenza su nginx.
+- **Lockout** (`UserStore.recordFailedLogin`): a single `UPDATE … RETURNING` counts the failure and, at the 5th consecutive one, sets `locked_until` and resets the counter; in `SET` expressions PostgreSQL reads the previous row, so the two `CASE` expressions see the same value. The clause `WHERE locked_until IS NULL OR locked_until <= :now` ensures that a failure during the lockout changes nothing. With the lockout active, the sign-in does not compute the hash. The `FOR SHARE` re-check in the session transaction covers a lockout committed while the hash was being computed. Residual risks (deliberate lockout, enumeration) in [DI-34](../DESIGN_ISSUES.md#di-34--deliberate-lockout-and-enumeration-through-the-lockout).
+- **Reuse** (`AuthenticationService.consumedAgain`): the revocation for reuse is a conditional `UPDATE` of the family, **without** reading it `FOR SHARE` first. Two simultaneous reuses that both took the shared lock and then wanted to write would wait for each other: deadlock, `40P01`. The mutation that adds the `FOR SHARE` makes `RefreshReuseIT` fail.
+- **A `consume()` that updates nothing** means that another request has just consumed the same token: it is `REFRESH_TOKEN_ROTATED`, not an error.
+- **Tolerance** measured with the application's `Clock` on `consumed_at`, so the tests verify it by moving the test clock (9 s and 11 s).
+- **Not yet implemented:** audit record and security notification for `REUSE_DETECTED` and for the lockout (the `audit` and `notifications` modules are empty); rate limits on nginx.
 
-**M5 (cambio password e verifica corrente; la decisione non cambia).**
+**M5 (password change and current check; the decision does not change).**
 
-- **Cambio password** (`ProfileService.changePassword`, `UserStore.changePassword`): gli hash si calcolano fuori transazione, come all'accesso. Un solo `UPDATE` sostituisce l'hash, incrementa `security_version` e azzera contatore e blocco, **condizionato all'hash appena verificato**: di due cambi concorrenti ne riesce uno (`ProfileIT`, ordine forzato con il lock della riga). L'incremento della versione è la revoca: nessuna famiglia di sessione va aggiornata, perché il rinnovo confronta la versione della famiglia con quella dell'utente.
-- **Password attuale errata = accesso fallito.** Usa lo stesso `recordFailedLogin`: al 5° errore scatta il blocco di 15 minuti, che vale anche per l'accesso. È una scelta: impedisce di indovinare la password da una sessione rubata, al prezzo di permettere a chi ha quella sessione di bloccare l'accesso con password (rischio già descritto in DI-34).
-- **Verifica corrente** (DI-19): `@RequiresCurrentAuthorization` e `CurrentAuthorizationInterceptor` confrontano la claim `av` con la versione corrente prima di ogni operazione che modifica qualcosa. Errore `401 ACCESS_TOKEN_OUTDATED`. È una lettura, non un lock: resta una finestra di millisecondi tra il controllo e il commit dell'operazione.
+- **Password change** (`ProfileService.changePassword`, `UserStore.changePassword`): the hashes are computed outside a transaction, as at sign-in. A single `UPDATE` replaces the hash, increments `security_version` and resets counter and lockout, **conditional on the hash just verified**: of two concurrent changes, one succeeds (`ProfileIT`, order forced with the row lock). The increment of the version is the revocation: no session family needs updating, because the renewal compares the family's version with the user's.
+- **Wrong current password = failed sign-in.** It uses the same `recordFailedLogin`: at the 5th error the 15-minute lockout starts, which applies to sign-in as well. It is a choice: it prevents guessing the password from a stolen session, at the price of allowing whoever has that session to lock the password sign-in (a risk already described in DI-34).
+- **Current check** (DI-19): `@RequiresCurrentAuthorization` and `CurrentAuthorizationInterceptor` compare the `av` claim with the current version before every operation that changes something. Error `401 ACCESS_TOKEN_OUTDATED`. It is a read, not a lock: a window of milliseconds remains between the check and the commit of the operation.
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Aggiunti:
-  - il profilo completo del token (DI-12);
-  - le famiglie di sessione, la versione di sicurezza e la revoca atomica (DI-14);
-  - i risultati al posto delle eccezioni per gli esiti di sicurezza (DI-13);
-  - il limite agli hash e il ricontrollo all'accesso (DI-15);
-  - la tolleranza tra schede (DI-18).
+- **Phase 0** — Added:
+  - the full token profile (DI-12);
+  - session families, the security version and atomic revocation (DI-14);
+  - results instead of exceptions for security outcomes (DI-13);
+  - the hash limit and the re-check at sign-in (DI-15);
+  - the tolerance between tabs (DI-18).
   
-  Corretta la conseguenza che indicava il blocco dei conti come copertura dei token residui, perché non vale per gli operatori (DI-19). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+  Corrected the consequence that named the blocking of accounts as cover for the remaining tokens, because it does not apply to operators (DI-19). See the [design issue register](../DESIGN_ISSUES.md).

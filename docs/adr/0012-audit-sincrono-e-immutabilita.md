@@ -1,81 +1,81 @@
-# ADR-0012 — Audit sincrono e immutabilità garantita dal database
+# ADR-0012 — Synchronous audit, immutability enforced by the database
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Le azioni di business e di sicurezza devono lasciare una traccia affidabile: chi, che cosa, su quale risorsa, con quale esito, quando. Due proprietà contano:
+Business and security actions must leave a reliable trail: who, what, on which resource, with which outcome, when. Two properties matter:
 
-- **completezza:** un'azione confermata ha sempre la sua voce di audit, e una voce di successo non esiste per un'azione annullata;
-- **integrità:** le voci non si possono modificare né cancellare, nemmeno per errore del codice applicativo.
+- **completeness:** a committed action always has its audit record, and a success record never exists for a rolled-back action;
+- **integrity:** records cannot be modified or deleted, not even by an error in the application code.
 
-Vanno registrati anche gli esiti negativi: accesso fallito o negato, operazione sensibile respinta, tentativo di leggere dati altrui. Alcuni di questi non hanno una transazione di business confermata; altri invece modificano lo stato (un tentativo fallito incrementa un contatore, un riuso revoca una sessione).
+Negative outcomes must be recorded too: failed or denied sign-in, sensitive operation rejected, attempt to read someone else's data. Some of these have no committed business transaction; others do change state (a failed attempt increments a counter, a reuse revokes a session).
 
-## Decisione
+## Decision
 
-1. **Esiti positivi:** la voce di audit si scrive in modo sincrono **nella stessa transazione** dell'azione, tramite l'API del modulo `audit`, che richiede una transazione attiva (propagazione `MANDATORY`).
-2. **Esiti negativi delle operazioni di business** (bonifico respinto, storno rifiutato): si registrano **dopo il rollback**, in una transazione separata, dal livello che invoca il caso d'uso. Non si usa `REQUIRES_NEW` dentro la transazione che sta fallendo, perché sospenderebbe una transazione che tiene lock e connessione e ne aprirebbe un'altra.
-3. **Esiti negativi che modificano lo stato** (tentativo di accesso fallito, blocco, revoca per riuso): il caso d'uso restituisce un risultato invece di lanciare un'eccezione, e **conferma nella stessa transazione** la modifica di sicurezza e la sua voce di audit ([ADR-0008](0008-autenticazione-jwt-refresh-rotation.md)).
-4. **Accessi negati dalla catena di sicurezza** (`401`, `403`): si registrano dai gestori di Spring Security, in una transazione propria.
-5. **Accessi mascherati da `404`:** sulle letture per identificativo di conti e trasferimenti, ogni `404` produce una voce `RESOURCE_NOT_FOUND_OR_DENIED`, con lo stesso lavoro nei due casi, così il tempo di risposta non rivela se la risorsa esiste ([DI-20](../DESIGN_ISSUES.md#di-20--audit-degli-accessi-mascherati-da-404), M5).
-6. **Immutabilità:** l'utente database dell'applicazione ha solo `SELECT` e `INSERT` sulla tabella dell'audit.
-7. **Indipendenza:** nessuna chiave esterna verso altre tabelle; l'evento conserva identificativi e dettagli necessari.
+1. **Positive outcomes:** the audit record is written synchronously **in the same transaction** as the action, through the API of the `audit` module, which requires an active transaction (propagation `MANDATORY`).
+2. **Negative outcomes of business operations** (transfer rejected, reversal refused): recorded **after the rollback**, in a separate transaction, by the layer that invokes the use case. `REQUIRES_NEW` is not used inside the failing transaction, because it would suspend a transaction holding locks and a connection and open another one.
+3. **Negative outcomes that change state** (failed sign-in attempt, lockout, revocation for reuse): the use case returns a result instead of throwing an exception, and **commits in the same transaction** the security change and its audit record ([ADR-0008](0008-autenticazione-jwt-refresh-rotation.md)).
+4. **Access denied by the security chain** (`401`, `403`): recorded by the Spring Security handlers, in a transaction of their own.
+5. **Access masked as `404`:** on reads of accounts and transfers by identifier, every `404` produces a `RESOURCE_NOT_FOUND_OR_DENIED` record, with the same work in both cases, so the response time does not reveal whether the resource exists ([DI-20](../DESIGN_ISSUES.md#di-20--audit-of-access-masked-as-404), M5).
+6. **Immutability:** the application's database user has only `SELECT` and `INSERT` on the audit table.
+7. **Independence:** no foreign keys to other tables; the event keeps the identifiers and details it needs.
 
-Non si registrano gli errori di validazione: produrrebbero rumore senza valore investigativo.
+Validation errors are not recorded: they would produce noise without investigative value.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| Audit tramite outbox | Atomico anch'esso, ma ritardato, e gli esiti negativi richiederebbero comunque un percorso diverso. L'inserimento di una riga è economico: non c'è motivo di renderlo asincrono. |
-| Audit come righe di log | I log servono alla diagnosi tecnica: non sono interrogabili per attore e risorsa, e la loro conservazione non è garantita. |
-| Audit tramite trigger del database | Completo e indipendente dal codice, ma il database non conosce l'attore né l'identificativo di richiesta senza passaggi di contesto artificiosi. |
-| Envers (storico delle entità di Hibernate) | Registra come cambiano le righe, non quali azioni sono state compiute e perché. |
-| Immutabilità solo per disciplina del codice | Un difetto o una query sbagliata potrebbero alterare la traccia. |
-| Nessun audit dei `404` | Lascerebbe senza traccia proprio i tentativi di accesso incrociato, che l'API trasforma in `404`. |
-| Audit dei `404` solo se la risorsa esiste | Più preciso, ma il lavoro in più sul percorso "esiste" renderebbe il tempo di risposta un indizio. |
+| Audit through the outbox | Also atomic, but delayed, and negative outcomes would need a different path anyway. Inserting a row is cheap: there is no reason to make it asynchronous. |
+| Audit as log lines | Logs serve technical diagnosis: they cannot be queried by actor and resource, and their retention is not guaranteed. |
+| Audit through database triggers | Complete and independent of the code, but the database knows neither the actor nor the request identifier without contrived context passing. |
+| Envers (Hibernate entity history) | Records how rows change, not which actions were performed and why. |
+| Immutability through code discipline only | A defect or a wrong query could alter the trail. |
+| No audit of `404`s | Would leave without a trail precisely the cross-access attempts, which the API turns into `404`. |
+| Audit of `404`s only if the resource exists | More precise, but the extra work on the "exists" path would make the response time a clue. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Nessuna azione confermata senza traccia, nessuna traccia di successo senza azione.
-- Le modifiche di sicurezza non si perdono con il rollback di un'eccezione.
-- Integrità difesa dal database, non dalla buona volontà del codice.
-- Indagini possibili per attore, risorsa, azione e identificativo di richiesta, compresi i tentativi su dati altrui.
+- No committed action without a trail, no success trail without an action.
+- Security changes are not lost with the rollback of an exception.
+- Integrity defended by the database, not by the good will of the code.
+- Investigations possible by actor, resource, action and request identifier, including attempts on someone else's data.
 
 **Negative**
 
-- Ogni azione di business scrive una riga in più nella sua transazione.
-- Se l'audit fallisce, fallisce l'azione. È voluto: un'azione senza traccia non è accettabile.
-- La tabella cresce quanto i trasferimenti, più i `404` registrati; il volume va misurato (M10) e contenuto dai limiti di frequenza.
-- L'immutabilità protegge da difetti dell'applicazione e da credenziali applicative compromesse, non da chi ha accesso amministrativo al database.
+- Every business action writes one more row in its transaction.
+- If the audit fails, the action fails. This is intended: an action without a trail is not acceptable.
+- The table grows as fast as the transfers, plus the recorded `404`s; the volume must be measured (M10) and contained by the rate limits.
+- Immutability protects against defects in the application and against compromised application credentials, not against someone with administrative access to the database.
 
-## Verifica
+## Verification
 
-- Un'azione confermata ha la sua voce; un'azione annullata non ha una voce di successo ma ha, se sensibile, una voce di fallimento.
-- Dopo un accesso fallito, contatore e voce di audit sono visibili da una nuova connessione, nonostante la risposta `401`.
-- Accesso fallito e accesso negato compaiono nell'audit.
-- Conto altrui e conto inesistente: stessa risposta `404`, stessa voce, nessun dato del titolare.
-- Test sui privilegi: `UPDATE` e `DELETE` sull'audit falliscono con l'utente applicativo (INV-16).
-- Revisione: ogni comando della sezione operativa che modifica lo stato produce una voce.
+- A committed action has its record; a rolled-back action has no success record but has, if sensitive, a failure record.
+- After a failed sign-in, the counter and the audit record are visible from a new connection, despite the `401` response.
+- Failed sign-in and denied access appear in the audit.
+- Someone else's account and a non-existent account: same `404` response, same record, no data about the holder.
+- Privilege tests: `UPDATE` and `DELETE` on the audit fail with the application user (INV-16).
+- Review: every command of the operations section that changes state produces a record.
 
-## Note di implementazione
+## Implementation notes
 
-**M5 (migrazione `V5`; la decisione non cambia, con uno scostamento dichiarato al punto 4).**
+**M5 (migration `V5`; the decision does not change, with a declared deviation at point 4).**
 
-- **API del modulo** (`io.github.gurmilansdev.bankingsim.audit`): `AuditLog.record(evento)` scrive nella transazione di chi chiama, con propagazione `MANDATORY` (senza transazione attiva fallisce); `AuditLog.recordOnItsOwn(evento)` apre una transazione propria e **rifiuta** di essere chiamato dentro una transazione attiva, invece di usare `REQUIRES_NEW`: l'errore d'uso diventa visibile in un test invece di costare una seconda connessione mentre la prima tiene i lock.
-- **Che cosa aggiunge il modulo da solo:** istante, identificativo di richiesta (dal contesto di log), indirizzo e *user agent* (troncato a 256 caratteri) dalla richiesta corrente, ruoli dall'autenticazione della richiesta, solo se l'autenticato è l'attore. Fuori da una richiesta (seed, lavori) restano nulli.
-- **Voci nella stessa transazione dell'azione:** `TRANSFER_POSTED` (passo 7 della registrazione), `ACCOUNT_OPENED`, `USER_REGISTERED`, `LOGIN_SUCCEEDED`, `LOGOUT`, `PROFILE_UPDATED`, `PASSWORD_CHANGED`; ed esiti negativi che modificano lo stato: `LOGIN_FAILED` (con `lockedNow`), `PASSWORD_CHANGE_FAILED`, `REFRESH_TOKEN_REUSED` (nella transazione che revoca la famiglia).
-- **Voci in transazione propria:** `TRANSFER_REJECTED` (dal controller, dopo il rollback, solo per i rifiuti `422`), `LOGIN_REFUSED` per un accesso bloccato, `LOGIN_FAILED` per un'email sconosciuta, `RESOURCE_NOT_FOUND_OR_DENIED` (DI-20), `ACCESS_UNAUTHENTICATED` e `ACCESS_DENIED`.
-- **Chi tenta un accesso non è l'utente:** nelle voci `LOGIN_FAILED` e `LOGIN_REFUSED` l'utente è il bersaglio (`target`), l'attore è nullo.
-- **Nessun dato personale:** identificativi e fatti (importo, codice dell'errore, campo modificato). L'email di un accesso fallito non viene registrata, nemmeno se sconosciuta; del percorso di una richiesta negata si registra il percorso senza la stringa di query.
-- **Punto 4, scostamento dichiarato.** Le richieste negate arrivano all'audit come eventi di Spring Security (`AuthorizationDeniedEvent`, pubblicati da un `AuthorizationEventPublisher` dichiarato in `platform`): così `platform` non dipende da `audit`. Sono coperti la richiesta senza token (`401`) e il ruolo insufficiente (`403`). **Non** è registrato il `401` di un token scaduto o malformato, che viene respinto prima, dal filtro di autenticazione: la SPA ne produce uno ogni dieci minuti per client, per costruzione. Da rivedere se il client passerà al rinnovo anticipato.
-- **Verifica** (`AuditIT`, 14 test): `UPDATE`, `DELETE` e `TRUNCATE` rifiutati con `42501`; una voce per bonifico con attore, ruoli e identificativo di richiesta; registrazione annullata senza voce di successo; bonifico rifiutato con voce di fallimento; accessi falliti e blocco visibili da una nuova connessione; riuso del refresh token; conto altrui e conto inesistente con la stessa risposta e la stessa voce; richieste negate. Mutazione: con `REQUIRES_NEW` al posto di `MANDATORY` falliscono due test.
-- **Non ancora:** consultazione dell'audit da parte degli operatori (M7); misura del volume (M10).
+- **Module API** (`io.github.gurmilansdev.bankingsim.audit`): `AuditLog.record(event)` writes in the caller's transaction, with propagation `MANDATORY` (without an active transaction it fails); `AuditLog.recordOnItsOwn(event)` opens a transaction of its own and **refuses** to be called inside an active transaction, instead of using `REQUIRES_NEW`: the misuse becomes visible in a test instead of costing a second connection while the first holds the locks.
+- **What the module adds by itself:** instant, request identifier (from the logging context), address and *user agent* (truncated to 256 characters) from the current request, roles from the request's authentication, only if the authenticated user is the actor. Outside a request (seed, jobs) they stay null.
+- **Records in the same transaction as the action:** `TRANSFER_POSTED` (step 7 of the posting), `ACCOUNT_OPENED`, `USER_REGISTERED`, `LOGIN_SUCCEEDED`, `LOGOUT`, `PROFILE_UPDATED`, `PASSWORD_CHANGED`; and negative outcomes that change state: `LOGIN_FAILED` (with `lockedNow`), `PASSWORD_CHANGE_FAILED`, `REFRESH_TOKEN_REUSED` (in the transaction that revokes the family).
+- **Records in a transaction of their own:** `TRANSFER_REJECTED` (from the controller, after the rollback, only for `422` refusals), `LOGIN_REFUSED` for a locked sign-in, `LOGIN_FAILED` for an unknown email, `RESOURCE_NOT_FOUND_OR_DENIED` (DI-20), `ACCESS_UNAUTHENTICATED` and `ACCESS_DENIED`.
+- **Whoever attempts a sign-in is not the user:** in the `LOGIN_FAILED` and `LOGIN_REFUSED` records the user is the `target`, the actor is null.
+- **No personal data:** identifiers and facts (amount, error code, field changed). The email of a failed sign-in is not recorded, not even if unknown; of a denied request, the path is recorded without the query string.
+- **Point 4, declared deviation.** Denied requests reach the audit as Spring Security events (`AuthorizationDeniedEvent`, published by an `AuthorizationEventPublisher` declared in `platform`): this way `platform` does not depend on `audit`. The request without a token (`401`) and the insufficient role (`403`) are covered. The `401` of an expired or malformed token is **not** recorded: it is rejected earlier, by the authentication filter, and the SPA produces one every ten minutes per client, by construction. To be revisited if the client moves to early renewal.
+- **Verification** (`AuditIT`, 14 tests): `UPDATE`, `DELETE` and `TRUNCATE` refused with `42501`; one record per transfer with actor, roles and request identifier; rolled-back posting without a success record; rejected transfer with a failure record; failed sign-ins and lockout visible from a new connection; refresh token reuse; someone else's account and a non-existent account with the same response and the same record; denied requests. Mutation: with `REQUIRES_NEW` instead of `MANDATORY`, two tests fail.
+- **Not yet:** audit lookup by operators (M7); volume measurement (M10).
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Distinti gli esiti negativi che modificano lo stato, ora confermati con il risultato del caso d'uso (DI-13). Sostituita l'esclusione dei `404` con la loro registrazione indistinguibile (DI-20), che risolve la contraddizione con US-14. Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+- **Phase 0** — Distinguished the negative outcomes that change state, now committed with the use case's result (DI-13). Replaced the exclusion of `404`s with their indistinguishable recording (DI-20), which resolves the contradiction with US-14. See the [design issue register](../DESIGN_ISSUES.md).

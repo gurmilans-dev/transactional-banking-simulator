@@ -1,62 +1,62 @@
-# ADR-0011 — Contratto REST: OpenAPI generato, Problem Details, cursori
+# ADR-0011 — REST contract: generated OpenAPI, Problem Details, cursors
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Frontend e backend evolvono insieme e non devono divergere in silenzio. Gli errori devono essere interpretabili dal codice del client. Gli elenchi (soprattutto l'estratto) possono diventare molto lunghi e devono restare stabili mentre arrivano nuovi dati.
+Front end and backend evolve together and must not diverge silently. Errors must be interpretable by the client's code. Lists (above all the statement) can become very long and must stay stable while new data arrives.
 
-## Decisione
+## Decision
 
-- **REST su HTTP con JSON**, con le convenzioni della [specifica API](../API_SPECIFICATION.md).
-- **Contratto ricavato dal codice:** springdoc genera il documento OpenAPI da controller e DTO; il documento è salvato nel repository e da esso si generano i tipi TypeScript del frontend. Da M5 la CI fallisce se documento o tipi differiscono da quelli salvati; fino ad allora il controllo si esegue in locale.
-- **Schemi dichiarati esplicitamente** dove il controller invia un corpo già serializzato (le risposte salvate dell'idempotenza, [ADR-0006](0006-idempotenza.md)), perché springdoc non può ricavarli dal tipo restituito.
-- **Errori in formato Problem Details (RFC 9457)** con un campo `code` stabile, su cui il client basa la logica, e `requestId`.
-- **Paginazione a cursore opaco** per tutti gli elenchi, senza conteggio totale. La garanzia sul costo di una pagina indipendente dalla profondità vale **per l'estratto senza filtri**; con filtri è un obiettivo da misurare ([DI-30](../DESIGN_ISSUES.md#di-30--prestazioni-dellestratto-filtrato)).
-- **Ogni `Location` restituita è leggibile da chi ha creato la risorsa.**
-- **Versione maggiore nel percorso** (`/api/v1`), con regole esplicite su che cosa è compatibile.
+- **REST over HTTP with JSON**, with the conventions of the [API specification](../API_SPECIFICATION.md).
+- **Contract derived from the code:** springdoc generates the OpenAPI document from controllers and DTOs; the document is saved in the repository and the front end's TypeScript types are generated from it. From M5 the CI fails if the document or the types differ from the saved ones; until then the check runs locally.
+- **Schemas declared explicitly** where the controller sends an already serialised body (the saved idempotency responses, [ADR-0006](0006-idempotenza.md)), because springdoc cannot derive them from the return type.
+- **Errors in Problem Details format (RFC 9457)** with a stable `code` field, on which the client bases its logic, and a `requestId`.
+- **Opaque cursor pagination** for every list, without a total count. The guarantee that the cost of a page does not depend on depth applies **to the unfiltered statement**; with filters it is a goal to be measured ([DI-30](../DESIGN_ISSUES.md#di-30--performance-of-the-filtered-statement)).
+- **Every `Location` returned is readable by whoever created the resource.**
+- **Major version in the path** (`/api/v1`), with explicit rules on what is compatible.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| GraphQL | Flessibile per letture composite. Complica autorizzazione per campo, cache HTTP, limiti di costo delle query e idempotenza dei comandi, senza un requisito che lo chieda. |
-| gRPC (con gRPC-Web) | Contratto forte e prestazioni, ma richiede un proxy per il browser ed è meno ispezionabile. |
-| Contratto scritto prima del codice, con generazione del server | Rigore maggiore, ma più strumenti e codice generato da adattare. Con un solo sviluppatore il contratto ricavato dal codice e verificato dà la stessa garanzia contro le divergenze. |
-| Paginazione a offset | Costo che cresce con la profondità; righe duplicate o saltate quando arrivano nuovi dati. |
-| Versione nell'header o nel tipo di contenuto | Più "pura", meno visibile, più difficile da provare con strumenti semplici. Spring Framework 7 supporta più strategie: la scelta del percorso resta compatibile con quel supporto. |
-| Formato di errore proprietario | Problem Details è uno standard, supportato nativamente da Spring (`ProblemDetail`). |
+| GraphQL | Flexible for composite reads. It complicates per-field authorisation, HTTP caching, query cost limits and the idempotency of commands, with no requirement asking for it. |
+| gRPC (with gRPC-Web) | A strong contract and performance, but it requires a proxy for the browser and is harder to inspect. |
+| Contract written before the code, with server generation | More rigour, but more tools and generated code to adapt. With a single developer, a contract derived from the code and verified gives the same guarantee against divergence. |
+| Offset pagination | A cost that grows with depth; duplicated or skipped rows when new data arrives. |
+| Version in a header or in the content type | "Purer", less visible, harder to try with simple tools. Spring Framework 7 supports several strategies: the choice of the path remains compatible with that support. |
+| Proprietary error format | Problem Details is a standard, supported natively by Spring (`ProblemDetail`). |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Un cambio del contratto è sempre visibile nella revisione del codice.
-- Il frontend usa tipi corretti per costruzione.
-- Errori gestibili per codice, con messaggi tradotti dal client.
-- Paginazione stabile anche quando arrivano nuovi dati.
+- A change of the contract is always visible in code review.
+- The front end uses types that are correct by construction.
+- Errors handled by code, with messages translated by the client.
+- Stable pagination even when new data arrives.
 
 **Negative**
 
-- Il contratto dipende dalla qualità delle annotazioni nel codice; tipi allineati non dimostrano che il requisito sia soddisfatto, e servono comunque test di contratto sulle operazioni privilegiate.
-- Nessun numero totale di elementi, né salto diretto a una pagina.
-- L'ordinamento degli elenchi è fisso nella v1.
-- L'estratto filtrato può richiedere indici aggiuntivi, da decidere con le misure.
+- The contract depends on the quality of the annotations in the code; aligned types do not prove that the requirement is met, and contract tests on privileged operations are still needed.
+- No total number of items, and no direct jump to a page.
+- The ordering of lists is fixed in v1.
+- The filtered statement may need additional indexes, to be decided with the measurements.
 
-## Verifica
+## Verification
 
-- Controllo di allineamento di documento OpenAPI e tipi (in locale fino a M5, poi in CI).
-- Test dell'API sul formato degli errori e sui codici HTTP.
-- Test di stabilità dei cursori con inserimenti tra una pagina e l'altra (RC-20).
-- Per ogni `201` e `202`, la `Location` risponde `200` all'attore che ha creato la risorsa.
-- Piani di esecuzione a profondità diverse sul dataset di volume, anche con filtri rari e distribuzioni sbilanciate (NFR-P1).
+- Alignment check of the OpenAPI document and the types (locally until M5, then in CI).
+- API tests on the error format and on the HTTP status codes.
+- Cursor stability tests with inserts between one page and the next (RC-20).
+- For every `201` and `202`, the `Location` answers `200` to the actor that created the resource.
+- Execution plans at different depths on the volume dataset, including rare filters and skewed distributions (NFR-P1).
 
-## Note di implementazione
+## Implementation notes
 
-**M0, incremento 8.** springdoc-openapi 3.2.0 (24 ottobre 2026) ha come POM genitore `spring-boot-starter-parent` 4.1.2: è compatibile con la versione in uso e il ripiego di un documento OpenAPI scritto a mano non serve. La dipendenza si aggiunge in M3, con i primi endpoint.
+**M0, increment 8.** springdoc-openapi 3.2.0 (24 October 2026) has `spring-boot-starter-parent` 4.1.2 as its parent POM: it is compatible with the version in use, and the fallback of a hand-written OpenAPI document is not needed. The dependency is added in M3, with the first endpoints.
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Limitata la garanzia sul costo all'estratto senza filtri (DI-30); aggiunte la regola sulle `Location` (DI-25) e la dichiarazione esplicita degli schemi per i corpi già serializzati (DI-08); controllo del contratto in CI da M5 (DI-17). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+- **Phase 0** — Limited the cost guarantee to the unfiltered statement (DI-30); added the rule on `Location`s (DI-25) and the explicit declaration of schemas for already serialised bodies (DI-08); contract check in CI from M5 (DI-17). See the [design issue register](../DESIGN_ISSUES.md).

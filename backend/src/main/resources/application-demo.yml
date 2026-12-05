@@ -1,7 +1,7 @@
-# Profile "demo": the demo of the core (M4) and the full environment (from M5).
+# Profile "demo": the local demonstration, with the synthetic demo data seeded at startup (DemoSeed).
 #
 # Unlike "local", it does not read infra/.env: the database settings come only from real
 # environment variables (BANKINGSIM_DB_APP_PASSWORD and BANKINGSIM_DB_OWNER_PASSWORD are required;
 # BANKINGSIM_DB_HOST, BANKINGSIM_DB_PORT and BANKINGSIM_DB_NAME are optional).
 #
-# Logs are JSON, as set in application.yml. Added by a later milestone: the demo data seed (M4).
+# Logs are JSON, as set in application.yml.

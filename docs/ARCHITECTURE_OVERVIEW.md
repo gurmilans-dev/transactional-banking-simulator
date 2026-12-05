@@ -1,8 +1,8 @@
 # Architecture overview
 
-An English summary of how Transactional Banking Simulator is built, for readers who do not read Italian. The detailed
-design documents and the ADRs are in Italian; each section below links to them. Every diagram is
-drawn from the code, and the class names are real.
+A summary of how Transactional Banking Simulator is built. The detailed design documents and the
+ADRs are linked from each section below. Every diagram is drawn from the code, and the class names
+are real.
 
 - [1. The system at a glance](#1-the-system-at-a-glance)
 - [2. Modules and their boundaries](#2-modules-and-their-boundaries)
@@ -96,7 +96,7 @@ uses `shared` (`Money`, UUID version 7); those arrows are left out. `audit` depe
 
 The ledger needs the account holders' names but must not depend on `identity`: it asks a port,
 `AccountHolders`, declared in `platform.directory` and implemented by `identity` (design issue DI-33).
-Detail: [software architecture §5](SOFTWARE_ARCHITECTURE.md), in Italian.
+Detail: [software architecture §5](SOFTWARE_ARCHITECTURE.md).
 
 ## 3. A transfer, from click to commit
 
@@ -195,7 +195,7 @@ flowchart TD
 
 ## 6. Authentication and sessions
 
-[ADR-0008](adr/0008-autenticazione-jwt-refresh-rotation.md), in Italian.
+[ADR-0008](adr/0008-autenticazione-jwt-refresh-rotation.md).
 
 - **Passwords:** Argon2id (19 MiB, 2 iterations), at most 4 hashes at a time; beyond that the server
   answers `503` at once instead of queueing CPU work.

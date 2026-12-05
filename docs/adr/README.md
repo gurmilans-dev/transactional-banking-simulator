@@ -1,68 +1,70 @@
 # Architecture Decision Records
 
-Ogni ADR registra una decisione architetturale: il problema, la scelta, le alternative scartate e le conseguenze, comprese quelle negative. Serve a chi legge il codice tra sei mesi per capire *perché* è fatto così, e a chi vuole cambiare una decisione per sapere che cosa rimette in discussione.
+Each ADR records an architectural decision: the problem, the choice, the rejected alternatives and the consequences, including the negative ones. It serves whoever reads the code six months from now to understand *why* it is built this way, and whoever wants to change a decision to know what it calls into question.
 
-## Indice
+## Index
 
-| ADR | Decisione | Stato | Ultima revisione |
+| ADR | Decision | Status | Last revision |
 |---|---|---|---|
-| [0001](0001-modular-monolith.md) | Modular monolith con confini verificati | Accettata | M5 |
-| [0002](0002-postgresql-unico-data-store.md) | PostgreSQL come unico archivio dati | Accettata | — |
-| [0003](0003-ledger-partita-doppia.md) | Ledger a partita doppia, in sola aggiunta, con saldo materializzato | Accettata | Fase 0 |
-| [0004](0004-importi-in-unita-minori.md) | Importi come interi in unità minori | Accettata | — |
-| [0005](0005-lock-pessimistico-ordinato.md) | Lock pessimistico ordinato sui conti | Accettata | Fase 0 |
-| [0006](0006-idempotenza.md) | Idempotenza con risposta salvata nella stessa transazione | Accettata | Fase 0 |
-| [0007](0007-transactional-outbox.md) | Elaborazione asincrona con transactional outbox su PostgreSQL | Accettata | Fase 0 |
-| [0008](0008-autenticazione-jwt-refresh-rotation.md) | JWT di breve durata e refresh token a rotazione | Accettata | Fase 0 |
-| [0009](0009-spring-mvc-virtual-threads.md) | Spring MVC con virtual threads | Accettata | Fase 0 |
-| [0010](0010-jpa-hibernate-e-flyway.md) | JPA e Hibernate per il dominio, SQL nativo per le analisi, Flyway | Accettata | Fase 0 |
-| [0011](0011-contratto-api.md) | Contratto REST: OpenAPI generato, Problem Details, cursori | Accettata | Fase 0 |
-| [0012](0012-audit-sincrono-e-immutabilita.md) | Audit sincrono e immutabilità garantita dal database | Accettata | Fase 0 |
-| [0013](0013-test-con-postgresql-reale.md) | Test di integrazione su PostgreSQL reale | Accettata | Fase 0 |
-| [0014](0014-stessa-origine-e-docker-compose.md) | Stessa origine tramite reverse proxy; deployment con Docker Compose | Accettata | Fase 0 |
+| [0001](0001-modular-monolith.md) | Modular monolith with verified boundaries | Accepted | M5 |
+| [0002](0002-postgresql-unico-data-store.md) | PostgreSQL as the only data store | Accepted | — |
+| [0003](0003-ledger-partita-doppia.md) | Append-only double-entry ledger with materialised balances | Accepted | Phase 0 |
+| [0004](0004-importi-in-unita-minori.md) | Amounts as integers in minor units | Accepted | — |
+| [0005](0005-lock-pessimistico-ordinato.md) | Ordered pessimistic locks on accounts | Accepted | Phase 0 |
+| [0006](0006-idempotenza.md) | Idempotency with the response saved in the same transaction | Accepted | Phase 0 |
+| [0007](0007-transactional-outbox.md) | Asynchronous processing with a transactional outbox on PostgreSQL | Accepted | Phase 0 |
+| [0008](0008-autenticazione-jwt-refresh-rotation.md) | Short-lived JWTs and rotating refresh tokens | Accepted | Phase 0 |
+| [0009](0009-spring-mvc-virtual-threads.md) | Spring MVC on virtual threads | Accepted | Phase 0 |
+| [0010](0010-jpa-hibernate-e-flyway.md) | JPA and Hibernate for the domain, native SQL for analytics, Flyway | Accepted | Phase 0 |
+| [0011](0011-contratto-api.md) | REST contract: generated OpenAPI, Problem Details, cursors | Accepted | Phase 0 |
+| [0012](0012-audit-sincrono-e-immutabilita.md) | Synchronous audit, immutability enforced by the database | Accepted | Phase 0 |
+| [0013](0013-test-con-postgresql-reale.md) | Integration tests on a real PostgreSQL | Accepted | Phase 0 |
+| [0014](0014-stessa-origine-e-docker-compose.md) | Same origin through a reverse proxy; deployment with Docker Compose | Accepted | Phase 0 |
 
-Le revisioni segnate "Fase 0" nascono dalla revisione indipendente di quella fase; ogni ADR le elenca nella sezione "Revisioni", con il rimando alle voci del [registro delle questioni](../DESIGN_ISSUES.md).
+The revisions marked "Phase 0" come from the independent review of that phase; each ADR lists them in its "Revisions" section, with a reference to the entries of the [design issue register](../DESIGN_ISSUES.md).
 
-## Stati
+The file names keep the slugs they were created with, so that existing links stay valid.
 
-- **Proposta:** in discussione.
-- **Accettata:** in vigore.
-- **Sostituita da ADR-NNNN:** non più in vigore; la nuova decisione spiega perché.
-- **Ritirata:** abbandonata senza sostituzione.
+## Statuses
 
-## Regole
+- **Proposed:** under discussion.
+- **Accepted:** in force.
+- **Superseded by ADR-NNNN:** no longer in force; the new decision explains why.
+- **Withdrawn:** abandoned without replacement.
 
-1. **Fino al primo commit di implementazione** (Fase 0) un ADR accettato si può correggere direttamente, con una nota datata nella sezione "Revisioni".
-2. **Dal primo commit di implementazione** un ADR accettato non si riscrive. Se la decisione cambia in modo sostanziale, si crea un nuovo ADR che sostituisce il precedente, e il precedente cambia solo stato.
-3. Si possono sempre aggiungere a un ADR accettato le **verifiche** emerse durante l'implementazione (ad esempio l'SQL effettivamente generato), datate, nella sezione "Note di implementazione". Non cambiano la decisione.
-4. Un ADR nuovo si scrive quando una decisione è costosa da cambiare, oppure quando qualcuno potrebbe ragionevolmente chiedere "perché non avete fatto X?".
+## Rules
 
-## Modello
+1. **Until the first implementation commit** (Phase 0) an accepted ADR can be corrected directly, with a dated note in the "Revisions" section.
+2. **From the first implementation commit** an accepted ADR is not rewritten. If the decision changes substantially, a new ADR is created that supersedes the previous one, and the previous one changes only its status.
+3. The **verifications** that emerge during implementation (for example the SQL actually generated) can always be added to an accepted ADR, dated, in the "Implementation notes" section. They do not change the decision.
+4. A new ADR is written when a decision is expensive to change, or when someone could reasonably ask "why didn't you do X?".
+
+## Template
 
 ```markdown
-# ADR-NNNN — Titolo
+# ADR-NNNN — Title
 
-- **Stato:** Proposta | Accettata | Sostituita da ADR-NNNN | Ritirata
-- **Data:** AAAA-MM-GG
+- **Status:** Proposed | Accepted | Superseded by ADR-NNNN | Withdrawn
+- **Date:** YYYY-MM-DD
 
-## Contesto
-Il problema e i vincoli che lo rendono difficile.
+## Context
+The problem and the constraints that make it hard.
 
-## Decisione
-Che cosa si fa, in modo abbastanza preciso da poterlo verificare.
+## Decision
+What is done, precisely enough to be verified.
 
-## Alternative considerate
-Ogni alternativa seria, con il motivo per cui non è stata scelta.
+## Alternatives considered
+Every serious alternative, with the reason it was not chosen.
 
-## Conseguenze
-Positive e negative. Le negative non sono facoltative.
+## Consequences
+Positive and negative. The negative ones are not optional.
 
-## Verifica
-Come si dimostra che la decisione funziona e che il codice la rispetta.
+## Verification
+How to show that the decision works and that the code respects it.
 
-## Note di implementazione
-Fatti osservati durante lo sviluppo, datati.
+## Implementation notes
+Facts observed during development, dated.
 
-## Revisioni
-Solo per le correzioni della Fase 0: data, che cosa è cambiato e perché.
+## Revisions
+Only for Phase 0 corrections: date, what changed and why.
 ```

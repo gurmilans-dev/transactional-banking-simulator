@@ -1,83 +1,83 @@
-# ADR-0003 — Ledger a partita doppia, in sola aggiunta, con saldo materializzato
+# ADR-0003 — Append-only double-entry ledger with materialised balances
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Il requisito più importante del prodotto è che il denaro simulato non si crei e non si distrugga, e che lo si possa dimostrare. Servono anche:
+The most important requirement of the product is that simulated money is never created or destroyed, and that this can be proved. Also needed:
 
-- uno storico dei movimenti affidabile e non modificabile;
-- un saldo leggibile rapidamente, anche con storici lunghi;
-- un modo per correggere gli errori senza cancellare la traccia.
+- a reliable, unmodifiable history of movements;
+- a balance that can be read quickly, even with long histories;
+- a way to correct errors without erasing the trail.
 
-Senza un modello esplicito, un deposito diventerebbe `UPDATE saldo = saldo + 1000`: nessuna invariante permetterebbe di accorgersi di un errore.
+Without an explicit model, a deposit would become `UPDATE balance = balance + 1000`: no invariant would make it possible to notice an error.
 
-C'è poi una seconda domanda: **chi garantisce le invarianti**. Se le garantisce solo il codice applicativo, un difetto in un percorso di scrittura (storno, seed, simulatore) può confermare dati sbagliati che rispettano tutti i vincoli dichiarati, e la riconciliazione se ne accorge solo ore dopo.
+There is then a second question: **who guarantees the invariants**. If only the application code guarantees them, a defect in a write path (reversal, seed, simulator) can commit wrong data that respects every declared constraint, and the reconciliation notices only hours later.
 
-## Decisione
+## Decision
 
-1. **Partita doppia.** Ogni trasferimento genera esattamente due registrazioni di uguale importo: un addebito sull'ordinante e un accredito sul beneficiario.
-2. **Conti di sistema.** Il denaro entra ed esce solo da conti di sistema (`WORLD`, controparti), che possono andare in negativo. Ne segue che, per ogni valuta, la somma di tutti i saldi è zero. `WORLD` non può essere beneficiario di un bonifico disposto da un cliente.
-3. **Sola aggiunta.** Trasferimenti e registrazioni non si modificano né si cancellano. Un errore si corregge con uno storno: un nuovo trasferimento uguale e contrario.
-4. **Saldo materializzato.** Il saldo corrente sta sulla riga del conto ed è aggiornato nella stessa transazione delle registrazioni. Ogni registrazione porta il progressivo nel conto e il saldo risultante.
-5. **Il database garantisce la struttura**, indipendentemente dal codice:
-   - chiavi esterne composte da `transfer` e `ledger_entry` verso `account (id, currency)`, quindi la valuta di trasferimento, registrazioni e conti coincide sempre;
-   - un *constraint trigger* `transfer_balanced`, `DEFERRABLE INITIALLY DEFERRED`, che al commit verifica che ogni trasferimento abbia esattamente un addebito sull'ordinante e un accredito sul beneficiario, con importo e valuta del trasferimento;
-   - unicità `(transfer_id, direction)` e `(account_id, account_seq)`;
-   - privilegi: sola aggiunta su `transfer` e `ledger_entry`; su `account`, modificabili solo saldo, progressivo, stato e chiusura.
-6. **Il servizio applicativo resta responsabile** del saldo materializzato, dei progressivi senza buchi e della catena dei saldi: sono invarianti che dipendono dalla storia del conto e non si esprimono con un vincolo senza trigger costosi su ogni registrazione.
-7. **La riconciliazione rileva** gli scostamenti su saldo materializzato, catena dei saldi e somma globale, e ricontrolla la struttura come seconda difesa. Se fallisce: esito `FAILED` con elenco degli scostamenti, metrica e audit; nessuna correzione automatica; l'operatore blocca i conti coinvolti; un saldo materializzato si ricalcola dalle registrazioni con una procedura documentata; un errore nelle registrazioni si corregge con nuovi movimenti.
+1. **Double entry.** Every transfer generates exactly two entries of equal amount: a debit on the payer and a credit on the payee.
+2. **System accounts.** Money enters and leaves only through system accounts (`WORLD`, counterparties), which can go negative. It follows that, for each currency, the sum of all balances is zero. `WORLD` cannot be the payee of a transfer ordered by a customer.
+3. **Append-only.** Transfers and entries are never modified or deleted. An error is corrected with a reversal: a new, equal and opposite transfer.
+4. **Materialised balance.** The current balance sits on the account row and is updated in the same transaction as the entries. Every entry carries the sequence number within the account and the resulting balance.
+5. **The database guarantees the structure**, independently of the code:
+   - composite foreign keys from `transfer` and `ledger_entry` to `account (id, currency)`, so the currency of transfer, entries and accounts always matches;
+   - a *constraint trigger* `transfer_balanced`, `DEFERRABLE INITIALLY DEFERRED`, which at commit verifies that every transfer has exactly one debit on the payer and one credit on the payee, with the transfer's amount and currency;
+   - uniqueness of `(transfer_id, direction)` and `(account_id, account_seq)`;
+   - privileges: append-only on `transfer` and `ledger_entry`; on `account`, only balance, sequence number, status and closure can be modified.
+6. **The application service remains responsible** for the materialised balance, gap-free sequence numbers and the chain of balances: these invariants depend on the account's history and cannot be expressed as a constraint without expensive triggers on every entry.
+7. **The reconciliation detects** discrepancies in the materialised balance, the chain of balances and the global sum, and re-checks the structure as a second line of defence. If it fails: outcome `FAILED` with a list of the discrepancies, a metric and an audit record; no automatic correction; the operator blocks the accounts involved; a materialised balance is recomputed from the entries with a documented procedure; an error in the entries is corrected with new movements.
 
-Il trasferimento non ha uno stato "in attesa": se esiste, è avvenuto. La tabella completa di chi garantisce ogni invariante è nel [modello di dominio](../DOMAIN_MODEL.md#7-invarianti-del-dominio).
+The transfer has no "pending" state: if it exists, it happened. The full table of who guarantees each invariant is in the [domain model](../DOMAIN_MODEL.md#7-domain-invariants).
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| Colonna saldo più tabella dei movimenti a partita singola | Nessuna invariante globale: un movimento perso o duplicato non si vede. |
-| Saldo calcolato con `SUM` a ogni lettura | Corretto per costruzione, ma il costo cresce con lo storico, e il controllo dei fondi andrebbe fatto su un aggregato che cambia sotto i piedi. |
-| Saldi periodici (snapshot) più somma delle registrazioni successive | Riduce il costo della somma, ma aggiunge un meccanismo di consolidamento. Possibile evoluzione se servisse eliminare il saldo materializzato. |
-| Event sourcing con CQRS completo | Il ledger è già un registro di eventi in sola aggiunta; ricostruire ogni stato dagli eventi aggiungerebbe infrastruttura senza un requisito che lo chieda. |
-| Trasferimenti con stato (`PENDING`, `COMPLETED`, `FAILED`) | Mescola intenzioni e fatti nella stessa tabella. Le operazioni future o da approvare saranno entità separate che, quando si realizzano, producono un trasferimento. |
-| Struttura garantita solo dal codice e dalla riconciliazione | Nessun costo, ma un difetto si scopre tardi e dopo che notifiche e analytics lo hanno propagato. Contraddice la regola "un'invariante esprimibile nel database si esprime nel database". |
-| Chiavi esterne composte anche su importo (`transfer (id, amount_minor, currency)`) | Coprono importo e valuta, ma non "esattamente due registrazioni" né "conto giusto per direzione", e richiedono un indice univoco in più su una tabella ad alto volume. Il trigger copre tutto con un solo controllo. |
-| Trigger su ogni registrazione che verifica anche la catena dei saldi | Sposterebbe nel database anche INV-03 e INV-05, ma con un costo su ogni scrittura e una logica di dominio importante nascosta in PL/pgSQL. |
+| Balance column plus a single-entry movements table | No global invariant: a lost or duplicated movement goes unnoticed. |
+| Balance computed with `SUM` on every read | Correct by construction, but the cost grows with the history, and the funds check would have to be done on an aggregate that changes underfoot. |
+| Periodic balances (snapshots) plus the sum of later entries | Reduces the cost of the sum, but adds a consolidation mechanism. A possible evolution if the materialised balance had to go. |
+| Event sourcing with full CQRS | The ledger is already an append-only log of events; rebuilding every state from the events would add infrastructure without a requirement asking for it. |
+| Transfers with a status (`PENDING`, `COMPLETED`, `FAILED`) | Mixes intentions and facts in the same table. Future operations, or operations awaiting approval, will be separate entities that produce a transfer when they happen. |
+| Structure guaranteed only by the code and the reconciliation | No cost, but a defect is found late, after notifications and analytics have spread it. Contradicts the rule "an invariant that can be expressed in the database is expressed in the database". |
+| Composite foreign keys on the amount as well (`transfer (id, amount_minor, currency)`) | They cover amount and currency, but not "exactly two entries" or "the right account for each direction", and they need one more unique index on a high-volume table. The trigger covers everything with a single check. |
+| Trigger on every entry that also verifies the chain of balances | Would move INV-03 and INV-05 into the database as well, but with a cost on every write and important domain logic hidden in PL/pgSQL. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Le invarianti strutturali valgono anche se il codice è difettoso: una scrittura sbilanciata non arriva mai al commit.
-- Lettura del saldo a costo costante; estratto con saldo progressivo senza calcoli.
-- Storico immutabile, correzioni tracciabili.
-- Poiché il controllo è differito al commit, l'ordine degli `INSERT` dentro la transazione non conta.
+- The structural invariants hold even if the code is defective: an unbalanced write never reaches the commit.
+- Balance reads at constant cost; statement with running balance without computation.
+- Immutable history, traceable corrections.
+- Because the check is deferred to the commit, the order of the `INSERT`s inside the transaction does not matter.
 
 **Negative**
 
-- Due rappresentazioni dello stesso fatto (saldo e registrazioni) possono divergere per un difetto del servizio. Lo si accetta in cambio della riconciliazione, che lo rileva.
-- Ogni trasferimento scrive molte righe: trasferimento, due registrazioni, due conti, audit, evento, consegne, idempotenza. Il trigger aggiunge una query al commit; il costo si misura in M10.
-- Una parte delle regole sta in PL/pgSQL, meno visibile a chi legge solo Java. Contromisura: documentazione nel modello di dominio e test dedicati.
-- Una violazione del trigger si manifesta come errore al commit, quindi lontano dal punto del codice che l'ha causata. È accettabile, perché indica sempre un difetto del servizio e mai un errore dell'utente.
-- Le registrazioni di un conto sono serializzate: un conto molto usato (ad esempio una controparte che riceve molti pagamenti, o `WORLD` durante molti depositi) è un collo di bottiglia. Le contromisure possibili, come più sotto-conti per una controparte, si valutano solo dopo le misure di M10.
+- Two representations of the same fact (balance and entries) can diverge because of a defect in the service. This is accepted in exchange for the reconciliation, which detects it.
+- Every transfer writes many rows: transfer, two entries, two accounts, audit, event, deliveries, idempotency. The trigger adds one query at commit; the cost is measured in M10.
+- Part of the rules lives in PL/pgSQL, less visible to someone who reads only Java. Countermeasure: documentation in the domain model and dedicated tests.
+- A trigger violation shows up as an error at commit, so far from the point in the code that caused it. This is acceptable, because it always indicates a defect in the service and never a user error.
+- The entries of an account are serialised: a heavily used account (for example a counterparty receiving many payments, or `WORLD` during many deposits) is a bottleneck. Possible countermeasures, such as several sub-accounts for a counterparty, are evaluated only after the M10 measurements.
 
-## Verifica
+## Verification
 
-- Con l'utente applicativo e commit reale: trasferimento senza accredito, accredito con importo diverso, addebito su un conto diverso dall'ordinante, valuta diversa da quella di un conto. Tutti respinti.
-- Riconciliazione eseguita alla fine di ogni test di concorrenza e come lavoro pianificato.
-- Test che introduce di proposito uno scostamento sui saldi e verifica che la riconciliazione lo trovi.
-- Test sui privilegi di tabella e di colonna.
+- With the application user and a real commit: a transfer without a credit, a credit with a different amount, a debit on an account other than the payer, a currency different from that of an account. All rejected.
+- Reconciliation run at the end of every concurrency test and as a scheduled job.
+- A test that introduces a balance discrepancy on purpose and verifies that the reconciliation finds it.
+- Tests on table and column privileges.
 
-## Note di implementazione
+## Implementation notes
 
 **M1.**
 
-- **Ordine degli `INSERT`.** `LedgerEntry` ha un'associazione `@ManyToOne` verso `Transfer`, così Hibernate inserisce sempre prima il trasferimento: la chiave esterna non differita da `ledger_entry` a `transfer` non viene mai violata. Osservato nel log SQL: `insert into ledger.transfer`, poi due `insert into ledger.ledger_entry`, poi i due `update ledger.account`.
-- **Trigger.** `transfer_balanced` è un *constraint trigger* `DEFERRABLE INITIALLY DEFERRED` (migrazione `V2__ledger.sql`). Una coppia sbagliata fa fallire il `COMMIT` con SQLState `23514` (`check_violation`) e il messaggio `transfer … is not balanced (entries: …, debit ok: …, credit ok: …)`. Verificato da `LedgerConstraintsIT` con l'utente applicativo: senza accredito, con un accredito di importo diverso, con l'addebito su un altro conto, ogni `INSERT` riesce e il `COMMIT` fallisce.
-- **Traduzione.** Una violazione del trigger indica un difetto del motore: arriva al gestore globale come eccezione non applicativa e diventa `500 INTERNAL_ERROR`, registrata nel log con l'identificativo di richiesta.
-- **Seconda difesa.** Senza il lock sui conti (prova di mutazione), le registrazioni concorrenti collidono sull'unicità `(account_id, account_seq)`: il database impedisce il commit di una catena corrotta.
+- **Order of the `INSERT`s.** `LedgerEntry` has a `@ManyToOne` association to `Transfer`, so Hibernate always inserts the transfer first: the non-deferred foreign key from `ledger_entry` to `transfer` is never violated. Observed in the SQL log: `insert into ledger.transfer`, then two `insert into ledger.ledger_entry`, then the two `update ledger.account`.
+- **Trigger.** `transfer_balanced` is a *constraint trigger* `DEFERRABLE INITIALLY DEFERRED` (migration `V2__ledger.sql`). A wrong pair makes the `COMMIT` fail with SQLState `23514` (`check_violation`) and the message `transfer … is not balanced (entries: …, debit ok: …, credit ok: …)`. Verified by `LedgerConstraintsIT` with the application user: without a credit, with a credit of a different amount, with the debit on another account, every `INSERT` succeeds and the `COMMIT` fails.
+- **Translation.** A trigger violation indicates a defect in the engine: it reaches the global handler as a non-application exception and becomes `500 INTERNAL_ERROR`, logged with the request identifier.
+- **Second line of defence.** Without the lock on the accounts (mutation test), concurrent entries collide on the uniqueness of `(account_id, account_seq)`: the database prevents the commit of a corrupted chain.
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Aggiunte le garanzie del database (chiavi esterne composte, trigger differito, privilegi per colonna), la ripartizione delle responsabilità tra database, servizio e riconciliazione, e la risposta operativa a una riconciliazione fallita (DI-01, DI-02, DI-03). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+- **Phase 0** — Added the database guarantees (composite foreign keys, deferred trigger, column privileges), the split of responsibilities between database, service and reconciliation, and the operational response to a failed reconciliation (DI-01, DI-02, DI-03). See the [design issue register](../DESIGN_ISSUES.md).

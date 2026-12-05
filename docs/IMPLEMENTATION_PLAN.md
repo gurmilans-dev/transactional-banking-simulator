@@ -1,89 +1,89 @@
 # Transactional Banking Simulator — Implementation Plan
 
-> **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
+> **Status:** draft 1.1 · Revised after the independent review of Phase 0.
 >
-> **Documenti collegati:** [Requisiti](PRODUCT_REQUIREMENTS.md) · [Architettura](SOFTWARE_ARCHITECTURE.md) · [Modello di dominio](DOMAIN_MODEL.md) · [Specifica API](API_SPECIFICATION.md) · [Questioni di progettazione](DESIGN_ISSUES.md) · [ADR](adr/README.md)
+> **Related documents:** [Requirements](PRODUCT_REQUIREMENTS.md) · [Architecture](SOFTWARE_ARCHITECTURE.md) · [Domain model](DOMAIN_MODEL.md) · [API specification](API_SPECIFICATION.md) · [Design issues](DESIGN_ISSUES.md) · [ADRs](adr/README.md)
 
-## Stato attuale
+## Current status
 
-Che cosa è implementato e verificato da test eseguiti, milestone per milestone. "Parziale" elenca che cosa manca; nessuna milestone parziale è dichiarata conclusa.
+What is implemented and verified by tests that have been run, milestone by milestone. "Partial" lists what is missing; no partial milestone is declared complete.
 
-| Milestone | Stato | Implementato | Manca |
+| Milestone | Status | Implemented | Missing |
 |---|---|---|---|
-| M0–M4 | Completa | Fondamenta, ledger, identità, API, frontend e demo; frontend poi ridisegnato | — |
-| M5 | Parziale | FR-ID-04, FR-ID-06, FR-ID-07, FR-ID-08; audit sincrono (`V5`) e audit dei `404` (DI-20); verifica corrente (DI-19) sugli endpoint esistenti; matrice degli endpoint; Web Locks (DI-18 in parte) | nginx, limiti di frequenza, header di sicurezza, immagini Docker, Compose applicativo, controllo OpenAPI in CI, Playwright attraverso nginx |
-| M6 | Parziale (nucleo) | Outbox (`V6`), worker secondo DI-21, `TransferPosted` v1 (DI-22) | Notifiche, RC-16 con arresto reale, pulizia delle consegne, monitor |
-| M7 | Non iniziata | — | Sezione operativa, lavori durevoli (DI-24), storni |
-| M8 | Livello 1 quasi completo | Proiezione (`V7`), spese per categoria, entrate e uscite per mese, ricostruzione e backfill, generatore di storico, pagina di analisi | Ricostruzione come lavoro durevole (DI-24); storni reali (M7); livello 2: budget e avvisi |
-| M9 | Parziale (quasi completa) | Metriche di §12.2 con `MetricsIT` (incremento dopo il commit, nessun identificativo nello scrape, serie pre-registrate); pool HikariCP, HTTP e JVM; Actuator su porta di gestione 8091 legata a 127.0.0.1, solo `health` e `prometheus`; liveness e readiness; log JSON e arresto ordinato; Prometheus e Grafana con profilo Compose `observability` e due dashboard versionate, verificate con traffico reale | Test di readiness con database spento; metriche del semaforo di scrittura (DI-23: il semaforo non esiste); dashboard con il simulatore continuo (FR-SI, non implementato); alert |
-| M10 | Parziale | Ambiente di carico isolato e marcato (DI-31: `infra/perf`, `PerfSeed`, `PerfDatabaseGuardIT`); scenari k6 A–D con verifiche contabili dopo ogni esecuzione; caricatore di volume SQL (5,08 milioni di registrazioni) con costo del trigger; piani `EXPLAIN` dell'estratto e delle analisi; esperimento sul pool; JFR senza pinning; `503` per il pool esaurito; [rapporto di misura](PERFORMANCE_REPORT.md) | DI-23 (limite delle scritture o per conto, worker con connessioni proprie); indice per direzione e periodo in progressivi (DI-30); backfill con watermark; ripetizioni per la varianza; JFR su B; decisioni del Dominio §14 e aggiornamento degli ADR |
-| M11 | Non iniziata | — | Rifinitura |
+| M0–M4 | Complete | Foundations, ledger, identity, API, front end and demo; front end later redesigned | — |
+| M5 | Partial | FR-ID-04, FR-ID-06, FR-ID-07, FR-ID-08; synchronous audit (`V5`) and audit of `404`s (DI-20); current check (DI-19) on the existing endpoints; endpoint matrix; Web Locks (DI-18 in part); security headers on API responses | nginx, rate limiting, security headers for the web application (served by nginx), Docker images, application Compose, OpenAPI check in CI, Playwright through nginx |
+| M6 | Partial (core) | Outbox (`V6`), worker according to DI-21, `TransferPosted` v1 (DI-22) | Notifications, RC-16 with a real process stop, cleanup of deliveries, monitor |
+| M7 | Not started | — | Operations section, durable jobs (DI-24), reversals |
+| M8 | Level 1 almost complete | Projection (`V7`), spending by category, inflows and outflows per month, rebuild and backfill, history generator, analytics page | Rebuild as a durable job (DI-24); real reversals (M7); level 2: budgets and alerts |
+| M9 | Partial (almost complete) | Metrics of §12.2 with `MetricsIT` (increment after commit, no identifiers in the scrape, pre-registered series); HikariCP pool, HTTP and JVM; Actuator on management port 8091 bound to 127.0.0.1, only `health` and `prometheus`; liveness and readiness; JSON logs and graceful shutdown; Prometheus and Grafana with the Compose profile `observability` and two versioned dashboards, verified with real traffic | Readiness test with the database down; write semaphore metrics (DI-23: the semaphore does not exist); dashboard with the continuous simulator (FR-SI, not implemented); alerts |
+| M10 | Partial | Isolated and marked load environment (DI-31: `infra/perf`, `PerfSeed`, `PerfDatabaseGuardIT`); k6 scenarios A–D with accounting checks after every run; SQL volume loader (5.08 million entries) with the trigger's cost; `EXPLAIN` plans of the statement and of the analytics; pool experiment; JFR without pinning; `503` for the exhausted pool; [measurement report](PERFORMANCE_REPORT.md) | DI-23 (limit on writes or per account, worker with its own connections); index by direction and period in sequence numbers (DI-30); backfill with watermark; repetitions for variance; JFR on B; decisions of Domain §14 and update of the ADRs |
+| M11 | Not started | — | Polish |
 
-## 1. Organizzazione del lavoro
+## 1. Organisation of the work
 
-Il progetto serve anche a imparare i meccanismi su cui si regge: Java, Spring Boot, JPA, Hibernate, Flyway, PostgreSQL. Per questo una milestone non è finita quando i test passano: è finita quando è chiaro perché passano e che cosa li farebbe fallire.
+The project also serves to learn the mechanisms it rests on: Java, Spring Boot, JPA, Hibernate, Flyway, PostgreSQL. For this reason a milestone is not finished when the tests pass: it is finished when it is clear why they pass and what would make them fail.
 
-### 1.1 Ciclo di una milestone
+### 1.1 Cycle of a milestone
 
-1. **Prerequisiti di progettazione.** Le questioni del [registro](DESIGN_ISSUES.md) con gate in questa milestone devono essere decise prima di iniziare.
-2. **Piano breve.** File che verranno toccati, ordine dei passi, punti delicati.
-3. **Implementazione a piccoli passi.** Ogni passo ha i suoi test verdi e un commit.
-4. **Analisi** dei meccanismi chiave, sul codice appena scritto.
-5. **Esperimenti.** Modifiche deliberate che rompono qualcosa, per vedere il meccanismo fallire. Si annullano subito dopo.
-6. **Chiusura.** Verifica dei criteri di completamento, aggiornamento di documenti, registro delle questioni e ADR.
+1. **Design prerequisites.** The issues in the [register](DESIGN_ISSUES.md) gated on this milestone must be decided before starting.
+2. **Short plan.** Files that will be touched, order of the steps, delicate points.
+3. **Implementation in small steps.** Each step has its green tests and a commit.
+4. **Analysis** of the key mechanisms, on the code just written.
+5. **Experiments.** Deliberate changes that break something, to see the mechanism fail. They are reverted immediately after.
+6. **Closure.** Check of the completion criteria, update of documents, issue register and ADRs.
 
-### 1.2 Convenzioni
+### 1.2 Conventions
 
-- **Branch:** uno per milestone (`m1-ledger`), unito in `main` quando i criteri sono soddisfatti. Tag `demo-core` per la demo del nucleo e `v1.0.0` per la release.
-- **Commit:** piccoli, in formato Conventional Commits (`feat(ledger): …`, `test(ledger): …`, `docs: …`), in inglese.
-- **Migrazioni Flyway:** una sola sequenza di versioni (`V1__`, `V2__`, …), file raggruppati per modulo. Una migrazione già unita in `main` non si modifica mai: si aggiunge una migrazione nuova.
-- **ADR:** dal primo commit di implementazione, un ADR accettato non si riscrive. Se una decisione cambia in modo sostanziale, un nuovo ADR sostituisce il precedente.
-- **Percorsi abbreviati** usati in questo documento:
+- **Branches:** one per milestone (`m1-ledger`), merged into `main` when the criteria are met. Tag `demo-core` for the core demo and `v1.0.0` for the release.
+- **Commits:** small, in Conventional Commits format (`feat(ledger): …`, `test(ledger): …`, `docs: …`), in English.
+- **Flyway migrations:** a single sequence of versions (`V1__`, `V2__`, …), files grouped by module. A migration already merged into `main` is never modified: a new migration is added.
+- **ADRs:** from the first implementation commit, an accepted ADR is not rewritten. If a decision changes substantially, a new ADR supersedes the previous one.
+- **Abbreviated paths** used in this document:
 
-| Abbreviazione | Percorso |
+| Abbreviation | Path |
 |---|---|
 | `…/` | `backend/src/main/java/io/github/gurmilansdev/bankingsim/` |
 | `test/…/` | `backend/src/test/java/io/github/gurmilansdev/bankingsim/` |
 | `db/` | `backend/src/main/resources/db/migration/` |
 | `fe/` | `frontend/src/` |
 
-### 1.3 Definizione di "completato"
+### 1.3 Definition of "done"
 
-Vale per ogni milestone, in aggiunta ai criteri specifici.
+It applies to every milestone, in addition to the specific criteria.
 
-- `./mvnw verify` verde: unità, integrazione, vincoli del database, concorrenza, architettura.
-- Frontend (quando toccato): lint, type-check, test e build verdi.
-- Il database si crea da zero con le sole migrazioni.
-- I test di concorrenza della milestone forzano l'interleaving pericoloso (sezione 9 del [modello di dominio](DOMAIN_MODEL.md#9-catalogo-delle-race-condition)) e vengono anche ripetuti senza fallimenti.
-- I criteri di accettazione della milestone sono automatizzati, oppure verificati a mano con una procedura scritta quando l'automazione non è ragionevole.
-- Le questioni del registro con gate in questa milestone sono risolte (implementate e verificate) oppure rinviate con motivazione scritta.
-- Documenti e ADR sono aggiornati se una decisione è cambiata.
-- Nessun segreto nel repository.
+- `./mvnw verify` green: unit, integration, database constraints, concurrency, architecture.
+- Front end (when touched): lint, type check, tests and build green.
+- The database is created from scratch with the migrations alone.
+- The milestone's concurrency tests force the dangerous interleaving (section 9 of the [domain model](DOMAIN_MODEL.md#9-race-condition-catalogue)) and are also repeated without failures.
+- The milestone's acceptance criteria are automated, or verified by hand with a written procedure when automation is not reasonable.
+- The register's issues gated on this milestone are resolved (implemented and verified) or postponed with a written reason.
+- Documents and ADRs are updated if a decision has changed.
+- No secrets in the repository.
 
-## 2. Panoramica
+## 2. Overview
 
-### 2.1 Fasi e livelli
+### 2.1 Phases and levels
 
-- **Fase 1, demo del nucleo (M0–M4).** È una milestone indipendente, con criteri di accettazione propri (sezione 4) e il tag `demo-core`.
-- **Livello 1 della v1 (M5–M11).** È l'impegno della release.
-- **Livello 2.** Estensioni da fare se la velocità osservata lo consente, in un ordine fissato (sezione 6). Il margine del piano è fatto di funzionalità rinviabili, non di verifiche sacrificabili.
+- **Phase 1, core demo (M0–M4).** It is an independent milestone, with its own acceptance criteria (section 4) and the `demo-core` tag.
+- **Level 1 of v1 (M5–M11).** It is the commitment of the release.
+- **Level 2.** Extensions to do if the observed velocity allows it, in a fixed order (section 6). The plan's margin is made of features that can be postponed, not of checks that can be sacrificed.
 
-| Fase | Milestone | Contenuto |
+| Phase | Milestone | Content |
 |---|---|---|
-| 1 | [M0](#m0--fondamenta) | Fondamenta |
-| 1 | [M1](#m1--motore-del-ledger) | Motore del ledger |
-| 1 | [M2](#m2--identità-e-sessioni) | Identità e sessioni |
-| 1 | [M3](#m3--api-di-conti-bonifici-e-idempotenza) | API di conti, bonifici e idempotenza |
-| 1 | [M4](#m4--frontend-minimo-e-demo) | Frontend minimo e demo |
-| ★ | **Demo del nucleo** | Sezione 4 |
-| L1 | [M5](#m5--sicurezza-avanzata-audit-e-nginx) | Sicurezza avanzata, audit e nginx |
-| L1 | [M6](#m6--outbox-e-notifiche) | Outbox e notifiche |
-| L1 | [M7](#m7--operatività-essenziale-e-lavori-in-background) | Operatività essenziale e lavori in background |
-| L1 | [M8](#m8--analytics-e-simulatore) | Analytics e simulatore |
-| L1 | [M9](#m9--osservabilità) | Osservabilità |
-| L1 | [M10](#m10--volume-e-carico) | Volume e carico |
-| L1 | [M11](#m11--rifinitura) | Rifinitura |
-| L2 | — | Estensioni, in ordine di priorità |
+| 1 | [M0](#m0--foundations) | Foundations |
+| 1 | [M1](#m1--ledger-engine) | Ledger engine |
+| 1 | [M2](#m2--identity-and-sessions) | Identity and sessions |
+| 1 | [M3](#m3--accounts-transfers-and-idempotency-api) | Accounts, transfers and idempotency API |
+| 1 | [M4](#m4--minimal-front-end-and-demo) | Minimal front end and demo |
+| ★ | **Core demo** | Section 4 |
+| L1 | [M5](#m5--advanced-security-audit-and-nginx) | Advanced security, audit and nginx |
+| L1 | [M6](#m6--outbox-and-notifications) | Outbox and notifications |
+| L1 | [M7](#m7--essential-operations-and-background-jobs) | Essential operations and background jobs |
+| L1 | [M8](#m8--analytics-and-simulator) | Analytics and simulator |
+| L1 | [M9](#m9--observability) | Observability |
+| L1 | [M10](#m10--volume-and-load) | Volume and load |
+| L1 | [M11](#m11--polish) | Polish |
+| L2 | — | Extensions, in order of priority |
 
 ```mermaid
 flowchart LR
@@ -104,617 +104,617 @@ flowchart LR
     M10 --> M11
 ```
 
-**Perché quest'ordine.**
+**Why this order.**
 
-1. **Il ledger viene prima dell'API.** La correttezza del denaro si costruisce e si dimostra senza HTTP di mezzo, dove i test sono più semplici e i fallimenti più leggibili.
-2. **L'identità viene prima dell'API dei conti.** Il controllo di proprietà richiede un utente autenticato.
-3. **La demo è una fetta verticale.** Deve funzionare dall'interfaccia al database, non essere un insieme di parti separate.
-4. **nginx e la sicurezza avanzata vengono subito dopo la demo** (M5): il rinnovo tra più schede e i cookie vanno provati nel browser attraverso il proxy.
-5. **L'audit precede la sezione operativa.** Un'azione dell'operatore senza traccia non è accettabile, nemmeno per un giorno.
-6. **L'outbox precede analytics e notifiche**, che ne sono i consumatori.
-7. **L'osservabilità precede le misure di carico.** Un test di carico senza metriche dice che qualcosa è lento, non perché.
-8. **Le estensioni stanno in fondo**, così ciò che si rinvia è una funzionalità e non una verifica.
+1. **The ledger comes before the API.** The correctness of money is built and demonstrated without HTTP in the way, where tests are simpler and failures easier to read.
+2. **Identity comes before the accounts API.** The ownership check requires an authenticated user.
+3. **The demo is a vertical slice.** It must work from the interface to the database, not be a set of separate parts.
+4. **nginx and advanced security come right after the demo** (M5): renewal across several tabs and cookies must be tested in the browser through the proxy.
+5. **Audit precedes the operations section.** An operator action without a trace is not acceptable, not even for a day.
+6. **The outbox precedes analytics and notifications**, which are its consumers.
+7. **Observability precedes load measurements.** A load test without metrics says that something is slow, not why.
+8. **Extensions are at the end**, so what is postponed is a feature and not a check.
 
-### 2.2 Punti di controllo
+### 2.2 Checkpoints
 
-| Quando | Condizione attesa | Se non è soddisfatta |
+| When | Expected condition | If it is not met |
 |---|---|---|
-| Fine di M0 | Testcontainers funziona su questa macchina. | Si sistema l'ambiente prima di proseguire: nessun lavoro sul dominio senza test su PostgreSQL reale. |
-| Fine di M1 | Test del ledger e vincoli del database completi e verdi. | La demo aspetta. Non si tagliano i test del ledger né i vincoli del database. |
-| Fine di M4 | Demo del nucleo superata (sezione 4). | Se non lo è, si rivede il perimetro del livello 1, a partire da M11 e dall'interfaccia di M7. |
-| Dopo la demo | Revisione del perimetro di M5–M11 alla luce di M0–M4. | Aggiornamento del piano e del livello 2. |
-| Fine di M8 | Analytics di livello 1 complete. | Decisione definitiva sul livello 2 e sulla dimensione del caricamento di M10. |
+| End of M0 | Testcontainers works on this machine. | The environment is fixed before going on: no work on the domain without tests on real PostgreSQL. |
+| End of M1 | Ledger tests and database constraints complete and green. | The demo waits. Neither the ledger tests nor the database constraints are cut. |
+| End of M4 | Core demo passed (section 4). | If it is not, the scope of level 1 is revised, starting from M11 and the M7 interface. |
+| After the demo | Review of the scope of M5–M11 in the light of M0–M4. | Update of the plan and of level 2. |
+| End of M8 | Level 1 analytics complete. | Final decision on level 2 and on the size of the M10 load. |
 
-## 3. Milestone
+## 3. Milestones
 
-### M0 — Fondamenta
+### M0 — Foundations
 
-**Obiettivo.** Un repository che compila, testa e si avvia, con le convenzioni trasversali già pronte, così che ogni milestone successiva aggiunga solo dominio.
+**Goal.** A repository that compiles, tests and starts, with the cross-cutting conventions already in place, so that every following milestone adds only domain.
 
-**Prerequisiti di progettazione.** [DI-06](DESIGN_ISSUES.md#risolte-nella-documentazione-della-fase-0) (nessuna chiave esterna tra schemi), DI-07 (interfacce con nome di Spring Modulith), DI-32 (strategia di test).
+**Design prerequisites.** [DI-06](DESIGN_ISSUES.md#resolved-in-the-phase-0-documentation) (no foreign keys between schemas), DI-07 (Spring Modulith named interfaces), DI-32 (test strategy).
 
-**Funzionalità.**
+**Features.**
 
-- Progetto Maven generato da Spring Initializr (Spring Boot 4.1.x, Java 21), con wrapper `mvnw`. Dipendenze iniziali: web, validation, data-jpa, security, oauth2-resource-server, actuator, flyway, driver PostgreSQL, Testcontainers, Spring Modulith.
-- `.gitattributes` che normalizza i fine riga (lo script `mvnw` deve restare con LF).
-- Docker Compose con PostgreSQL per lo sviluppo; script di inizializzazione che crea gli utenti `bankingsim_owner` e `bankingsim_app`.
-- Migrazione `V1`: schemi dei moduli, di proprietà di `bankingsim_owner`, con `USAGE` per `bankingsim_app`. I privilegi sugli oggetti si concedono con `GRANT` espliciti nella migrazione che li crea.
-- Package dei moduli; `@NamedInterface` sui sotto-package esposti di `platform`; test di architettura attivo.
-- Formato degli errori: `ProblemDetail`, gestore globale delle eccezioni, enumerazione dei codici applicativi.
-- Filtro `X-Request-Id` che popola il contesto di log; log JSON.
-- `Clock` come bean; profili `local`, `test`, `demo`.
-- Base comune per i test di integrazione: un container PostgreSQL condiviso; l'applicazione si collega come `bankingsim_app` e Flyway come `bankingsim_owner`, con credenziali configurate esplicitamente.
-- Utilità di test per gli interleaving forzati: una connessione del test che tiene un lock e un'attesa che osserva `pg_stat_activity`.
-- Test che verifica l'assenza di chiavi esterne tra schemi.
-- Catena di sicurezza provvisoria che nega tutto tranne la sonda di salute.
-- CI con GitHub Actions per il backend (verde quando il repository sarà pubblicato).
-- Verifica della compatibilità con Spring Boot 4.1 delle librerie esterne al BOM (springdoc, Spring Modulith) e decisione sui ripieghi.
-
-Lo scaffold del frontend è spostato in M4, dove serve.
-
-**Dipendenze.** Nessuna.
-
-**File e moduli.** `backend/pom.xml`, `mvnw`, `.gitattributes`, `application.yml` e varianti per profilo, `…/BankingSimulatorApplication.java`, `…/platform/` (`web`, `time`, `security` con `package-info.java`), `db/V1__create_schemas.sql`, `test/…/ModularityTest.java`, `test/…/support/` (base dei test di integrazione, utilità di interleaving), `infra/compose.yaml`, `infra/postgres/init/`, `.github/workflows/ci.yml`, `.gitignore`, `.editorconfig`, `README.md`.
-
-**Concetti Java e Spring.**
-
-- **Maven:** ciclo di vita (`validate` → `compile` → `test` → `package` → `verify`), scope delle dipendenze, BOM e `dependencyManagement`. È l'equivalente di `package.json` con versioni bloccate o del Central Package Management di NuGet.
-- **Starter e auto-configurazione:** come Spring decide quali bean creare (`@ConditionalOnClass`, `@ConditionalOnMissingBean`) e come leggerne il rapporto. È l'equivalente dei metodi `AddXxx` di ASP.NET Core, ma attivati dalla presenza di una libreria invece che da una chiamata esplicita.
-- **`ApplicationContext`:** bean, scansione dei componenti, ciclo di vita, scope singleton.
-- **Configurazione:** profili, ordine di precedenza delle proprietà, `@ConfigurationProperties` con record (l'equivalente di `IOptions<T>`).
-- **Flyway** con credenziali separate da quelle dell'applicazione; privilegi di PostgreSQL concessi con `GRANT` espliciti in ogni migrazione (`ALTER DEFAULT PRIVILEGES` come alternativa da conoscere).
-- **Spring Modulith:** moduli applicativi, package interni, interfacce con nome.
-- **Filtri servlet** e contesto di log (MDC), l'equivalente di un middleware.
-- **Jackson 3**, usato da Spring Boot 4: i package cambiano rispetto a molte guide ancora in circolazione.
+- Maven project generated by Spring Initializr (Spring Boot 4.1.x, Java 21), with the `mvnw` wrapper. Initial dependencies: web, validation, data-jpa, security, oauth2-resource-server, actuator, flyway, PostgreSQL driver, Testcontainers, Spring Modulith.
+- `.gitattributes` that normalises line endings (the `mvnw` script must keep LF).
+- Docker Compose with PostgreSQL for development; initialisation script that creates the users `bankingsim_owner` and `bankingsim_app`.
+- Migration `V1`: module schemas, owned by `bankingsim_owner`, with `USAGE` for `bankingsim_app`. Privileges on objects are granted with explicit `GRANT`s in the migration that creates them.
+- Module packages; `@NamedInterface` on the exposed sub-packages of `platform`; architecture test active.
+- Error format: `ProblemDetail`, global exception handler, enumeration of application codes.
+- `X-Request-Id` filter that populates the logging context; JSON logs.
+- `Clock` as a bean; profiles `local`, `test`, `demo`.
+- Common base for integration tests: a shared PostgreSQL container; the application connects as `bankingsim_app` and Flyway as `bankingsim_owner`, with explicitly configured credentials.
+- Test utility for forced interleavings: a test connection that holds a lock and a wait that observes `pg_stat_activity`.
+- Test that verifies the absence of foreign keys between schemas.
+- Temporary security chain that denies everything except the health probe.
+- CI with GitHub Actions for the backend (green once the repository is published).
+- Check of the compatibility with Spring Boot 4.1 of the libraries outside the BOM (springdoc, Spring Modulith) and decision on the fallbacks.
+
+The front-end scaffold is moved to M4, where it is needed.
+
+**Dependencies.** None.
+
+**Files and modules.** `backend/pom.xml`, `mvnw`, `.gitattributes`, `application.yml` and per-profile variants, `…/BankingSimulatorApplication.java`, `…/platform/` (`web`, `time`, `security` with `package-info.java`), `db/V1__create_schemas.sql`, `test/…/ModularityTest.java`, `test/…/support/` (integration test base, interleaving utilities), `infra/compose.yaml`, `infra/postgres/init/`, `.github/workflows/ci.yml`, `.gitignore`, `.editorconfig`, `README.md`.
+
+**Java and Spring concepts.**
+
+- **Maven:** lifecycle (`validate` → `compile` → `test` → `package` → `verify`), dependency scopes, BOM and `dependencyManagement`. It is the equivalent of `package.json` with locked versions or of NuGet's Central Package Management.
+- **Starters and auto-configuration:** how Spring decides which beans to create (`@ConditionalOnClass`, `@ConditionalOnMissingBean`) and how to read its report. It is the equivalent of ASP.NET Core's `AddXxx` methods, but triggered by the presence of a library instead of an explicit call.
+- **`ApplicationContext`:** beans, component scanning, lifecycle, singleton scope.
+- **Configuration:** profiles, order of precedence of properties, `@ConfigurationProperties` with records (the equivalent of `IOptions<T>`).
+- **Flyway** with credentials separate from the application's; PostgreSQL privileges granted with explicit `GRANT`s in every migration (`ALTER DEFAULT PRIVILEGES` as an alternative worth knowing).
+- **Spring Modulith:** application modules, internal packages, named interfaces.
+- **Servlet filters** and logging context (MDC), the equivalent of a middleware.
+- **Jackson 3**, used by Spring Boot 4: the packages change compared with many guides still in circulation.
 
-**Test.**
-
-- Avvio del contesto applicativo.
-- Test di architettura (Spring Modulith); un uso deliberato di una classe interna di `platform` lo fa fallire.
-- Migrazioni applicate su database vuoto; nessuna chiave esterna tra schemi.
-- L'utente applicativo non ha privilegi da proprietario (prova che la configurazione dei test è corretta).
-- Una richiesta a una rotta inesistente produce un errore nel formato standard con `requestId`.
-- L'header `X-Request-Id` ricevuto viene restituito nella risposta.
+**Tests.**
+
+- Start of the application context.
+- Architecture test (Spring Modulith); a deliberate use of an internal class of `platform` makes it fail.
+- Migrations applied on an empty database; no foreign keys between schemas.
+- The application user has no owner privileges (proof that the test configuration is correct).
+- A request to a non-existent route produces an error in the standard format with `requestId`.
+- The `X-Request-Id` header received is returned in the response.
 
-**Criteri di completamento.**
+**Completion criteria.**
 
-- `./mvnw verify` verde in locale.
-- `docker compose up -d db` avvia il database; l'applicazione si avvia con il profilo `local`.
-- La decisione sulle librerie esterne al BOM è registrata (nell'ADR interessato, se c'è un ripiego).
+- `./mvnw verify` green locally.
+- `docker compose up -d db` starts the database; the application starts with the `local` profile.
+- The decision on the libraries outside the BOM is recorded (in the relevant ADR, if there is a fallback).
 
-**Rischi.**
+**Risks.**
 
-- Librerie non ancora allineate a Spring Boot 4.1. Ripiego: ArchUnit per i confini; documento OpenAPI scritto a mano.
-- Testcontainers con Docker Desktop su Windows e con la versione di Docker Engine installata (29.x): la compatibilità va verificata nella prima ora.
-- Con `@ServiceConnection` l'applicazione di test si collegherebbe come superutente del container, e i test sui privilegi passerebbero per il motivo sbagliato.
+- Libraries not yet aligned with Spring Boot 4.1. Fallback: ArchUnit for the boundaries; OpenAPI document written by hand.
+- Testcontainers with Docker Desktop on Windows and with the installed Docker Engine version (29.x): compatibility must be checked in the first hour.
+- With `@ServiceConnection` the test application would connect as the container's superuser, and the privilege tests would pass for the wrong reason.
 
-**Esperimenti.**
-
-- Avviare con `--debug` e leggere il rapporto dell'auto-configurazione: perché esiste un `DataSource` che nessuno ha dichiarato?
-- Togliere il driver PostgreSQL dalle dipendenze e leggere l'errore di avvio.
-- Togliere `@NamedInterface` da un sotto-package di `platform` e vedere fallire il test di architettura.
-
-### M1 — Motore del ledger
+**Experiments.**
+
+- Start with `--debug` and read the auto-configuration report: why is there a `DataSource` that nobody declared?
+- Remove the PostgreSQL driver from the dependencies and read the startup error.
+- Remove `@NamedInterface` from a sub-package of `platform` and see the architecture test fail.
+
+### M1 — Ledger engine
 
-**Obiettivo.** Il nucleo contabile, corretto sotto concorrenza e protetto dal database, prima di qualsiasi API.
+**Goal.** The accounting core, correct under concurrency and protected by the database, before any API.
 
-**Prerequisiti di progettazione.** DI-01 (partita doppia nel database), DI-02 (colonne immutabili), DI-03 (conti di sistema beneficiari), DI-04 (letture scalari prima del lock), DI-05 (gerarchia dei tempi). Tutte risolte nella documentazione.
+**Design prerequisites.** DI-01 (double entry in the database), DI-02 (immutable columns), DI-03 (system accounts as payees), DI-04 (scalar reads before the lock), DI-05 (timeout hierarchy). All resolved in the documentation.
 
-**Funzionalità.**
+**Features.**
 
-- `Money` e numero di conto (`AccountNumber`) con cifre di controllo mod 97.
-- Entità `Account`, `Transfer`, `LedgerEntry`. Le operazioni `debit` e `credit` applicano le invarianti; le colonne immutabili sono `updatable = false`.
-- Migrazione `V2` del ledger:
-  - tabelle e vincoli `CHECK`;
-  - univocità `(id, currency)` sui conti e chiavi esterne composte da `transfer` e `ledger_entry`;
-  - *constraint trigger* differito `transfer_balanced`;
-  - privilegi di sola aggiunta su `transfer` e `ledger_entry`, e privilegi per colonna su `account`;
-  - conto di sistema `WORLD` con `accepts_customer_transfers = false`.
-- API interna del modulo (`LedgerPostingApi`) per registrare `TRANSFER`, `DEPOSIT` e `WITHDRAWAL`, con una precondizione facoltativa sul progressivo del conto (usata dal seed in M4 e dal simulatore in M8).
-- Flusso della [sezione 6.3 del modello di dominio](DOMAIN_MODEL.md#63-registrazione-di-un-trasferimento): risoluzione con proiezioni; un solo componente che decide l'ordine dei lock; lock con istruzioni distinte; controlli sotto lock.
-- Scelta e verifica del meccanismo che impone i tempi massimi della transazione (sezione 10.3 dell'[architettura](SOFTWARE_ARCHITECTURE.md#103-tempi-massimi)).
-- Riconciliazione con i quattro controlli, in `REPEATABLE READ`, con esito `FAILED` ed elenco degli scostamenti.
-- Generazione degli UUID versione 7.
-- Eccezioni di dominio collegate ai codici di errore.
-
-I passi di idempotenza, audit ed evento del flusso si aggiungono in M3, M5 e M6.
-
-**Dipendenze.** M0.
-
-**File e moduli.** `…/shared/Money.java`, `…/ledger/LedgerPostingApi.java` (pubblico), `…/ledger/domain/` (entità, `AccountNumber`, stati, eccezioni), `…/ledger/application/` (servizio di registrazione, ordinamento dei lock, riconciliazione), `…/ledger/persistence/` (repository con lock, proiezioni, query di riconciliazione), `db/V2__ledger.sql`, `test/…/ledger/`.
-
-**Concetti Java, Spring, JPA, Hibernate, Flyway e PostgreSQL.**
-
-- **Entità JPA e ciclo di vita:** transient, managed, detached. Il **persistence context** e il **dirty checking** corrispondono a `DbContext` e al change tracker di EF Core. Il `flush` e l'ordine delle istruzioni SQL.
-- **Mappa di identità del persistence context:** perché una query con lock restituisce un'istanza già caricata senza ricaricarne lo stato, e perché le letture preliminari usano proiezioni.
-- **Proiezioni di Spring Data** (record o interfacce) contro entità.
-- **`updatable = false`** e perché Hibernate, per impostazione predefinita, aggiorna tutte le colonne di un'entità modificata; `@DynamicUpdate` come alternativa.
-- **`@Transactional` come proxy AOP.** Perché una chiamata interna alla stessa classe non apre una transazione. Perché per impostazione predefinita il rollback avviene solo per eccezioni non controllate, non per quelle controllate: è una differenza importante rispetto a `TransactionScope` in .NET.
-- **Propagazione** delle transazioni (`REQUIRED`, `REQUIRES_NEW`, `MANDATORY`).
-- **`@Lock(PESSIMISTIC_WRITE)`** e l'SQL che Hibernate genera davvero.
-- **PostgreSQL:** `READ COMMITTED` e la rilettura della riga dopo l'attesa di un lock; `REPEATABLE READ` come fotografia coerente; vincoli differibili e *constraint trigger*; chiavi esterne composte; privilegi per colonna; `lock_timeout`, `statement_timeout`, `transaction_timeout`.
-- **Flyway:** migrazioni versionate, checksum, perché una migrazione applicata non si modifica.
-- **Record e value object;** `equals` e `hashCode` sulle entità.
-- **Sequenze e inserimenti a gruppi** in Hibernate.
-- **Test concorrenti:** interleaving forzati con lock tenuti dal test; `ExecutorService` con virtual threads e `CountDownLatch` per le ripetizioni.
-
-**Test.**
-
-- **Unità:** `Money` (scala, overflow, valute diverse), cifre di controllo del numero di conto.
-- **Integrazione:** trasferimento base; fondi insufficienti senza alcuna modifica; errore iniettato a metà transazione con rollback completo (NFR-C1); importi e conti non validi; bonifico verso `WORLD` respinto (INV-18).
-- **Vincoli del database**, con l'utente applicativo e commit reale:
-  - trasferimento senza accredito, accredito con importo diverso, addebito su un conto diverso dall'ordinante: il commit fallisce (INV-01, NFR-C6);
-  - trasferimento in valuta diversa da quella di un conto: rifiutato dalla chiave esterna composta (INV-07);
-  - `UPDATE` e `DELETE` su `transfer` e `ledger_entry` falliscono (INV-06);
-  - `UPDATE` di valuta, intestatario o numero di un conto fallisce (INV-19).
-- **Concorrenza**, con riconciliazione alla fine di ognuno: doppia spesa (RC-01), bonifici incrociati (RC-02), conto caricato prima del lock (RC-03).
-- **Tempi massimi:** lock tenuto dal test oltre il limite → `ACCOUNT_BUSY` entro il tempo previsto; transazione oltre la durata massima → rollback senza effetti.
-- **Riconciliazione:** saldi di due conti alterati di +x/−x dall'utente proprietario → esito `FAILED` con i due scostamenti.
-
-**Criteri di completamento.**
-
-- Tutti i test sopra sono verdi, anche in esecuzioni ripetute.
-- L'SQL emesso per il lock, il meccanismo dei tempi massimi e l'ordine degli `INSERT` rispetto alle chiavi esterne sono osservati e registrati nelle note di implementazione di [ADR-0005](adr/0005-lock-pessimistico-ordinato.md) e [ADR-0003](adr/0003-ledger-partita-doppia.md).
-- La riconciliazione dà esito `PASSED` dopo ogni test di concorrenza.
-
-**Rischi.**
-
-- Hibernate inserisce le registrazioni prima del trasferimento e viola la chiave esterna non differita. Ripiego: chiave esterna differibile, oppure ordinamento degli inserimenti.
-- Comportamento di Hibernate con lock e tempi di attesa diverso dal previsto. Ripiego: `SET LOCAL` in SQL esplicito.
-- Tempo speso a perfezionare il modello. Contromisura: il modello è già fissato nel modello di dominio; si implementa quello.
+- `Money` and account number (`AccountNumber`) with mod 97 check digits.
+- Entities `Account`, `Transfer`, `LedgerEntry`. The `debit` and `credit` operations enforce the invariants; immutable columns are `updatable = false`.
+- Ledger migration `V2`:
+  - tables and `CHECK` constraints;
+  - uniqueness of `(id, currency)` on accounts and composite foreign keys from `transfer` and `ledger_entry`;
+  - deferred *constraint trigger* `transfer_balanced`;
+  - append-only privileges on `transfer` and `ledger_entry`, and column privileges on `account`;
+  - system account `WORLD` with `accepts_customer_transfers = false`.
+- Internal API of the module (`LedgerPostingApi`) to post `TRANSFER`, `DEPOSIT` and `WITHDRAWAL`, with an optional precondition on the account's sequence number (used by the seed in M4 and by the simulator in M8).
+- Flow of [section 6.3 of the domain model](DOMAIN_MODEL.md#63-posting-a-transfer): resolution with projections; a single component that decides the lock order; locks with separate statements; checks under the lock.
+- Choice and verification of the mechanism that enforces the transaction's maximum times (section 10.3 of the [architecture](SOFTWARE_ARCHITECTURE.md#103-timeouts)).
+- Reconciliation with the four checks, in `REPEATABLE READ`, with outcome `FAILED` and a list of discrepancies.
+- Generation of version 7 UUIDs.
+- Domain exceptions linked to the error codes.
+
+The idempotency, audit and event steps of the flow are added in M3, M5 and M6.
+
+**Dependencies.** M0.
+
+**Files and modules.** `…/shared/Money.java`, `…/ledger/LedgerPostingApi.java` (public), `…/ledger/domain/` (entities, `AccountNumber`, statuses, exceptions), `…/ledger/application/` (posting service, lock ordering, reconciliation), `…/ledger/persistence/` (repositories with locks, projections, reconciliation queries), `db/V2__ledger.sql`, `test/…/ledger/`.
+
+**Java, Spring, JPA, Hibernate, Flyway and PostgreSQL concepts.**
+
+- **JPA entities and lifecycle:** transient, managed, detached. The **persistence context** and **dirty checking** correspond to EF Core's `DbContext` and change tracker. The `flush` and the order of SQL statements.
+- **Identity map of the persistence context:** why a locking query returns an instance already loaded without reloading its state, and why preliminary reads use projections.
+- **Spring Data projections** (records or interfaces) versus entities.
+- **`updatable = false`** and why Hibernate, by default, updates every column of a modified entity; `@DynamicUpdate` as an alternative.
+- **`@Transactional` as an AOP proxy.** Why an internal call within the same class does not open a transaction. Why by default rollback happens only for unchecked exceptions, not for checked ones: it is an important difference from `TransactionScope` in .NET.
+- **Propagation** of transactions (`REQUIRED`, `REQUIRES_NEW`, `MANDATORY`).
+- **`@Lock(PESSIMISTIC_WRITE)`** and the SQL that Hibernate actually generates.
+- **PostgreSQL:** `READ COMMITTED` and the re-read of the row after waiting for a lock; `REPEATABLE READ` as a consistent snapshot; deferrable constraints and *constraint triggers*; composite foreign keys; column privileges; `lock_timeout`, `statement_timeout`, `transaction_timeout`.
+- **Flyway:** versioned migrations, checksums, why an applied migration is not modified.
+- **Records and value objects;** `equals` and `hashCode` on entities.
+- **Sequences and batch inserts** in Hibernate.
+- **Concurrent tests:** forced interleavings with locks held by the test; `ExecutorService` with virtual threads and `CountDownLatch` for repetitions.
+
+**Tests.**
+
+- **Unit:** `Money` (scale, overflow, different currencies), account number check digits.
+- **Integration:** basic transfer; insufficient funds without any change; error injected halfway through the transaction with full rollback (NFR-C1); invalid amounts and accounts; transfer to `WORLD` rejected (INV-18).
+- **Database constraints**, with the application user and a real commit:
+  - transfer without a credit, credit with a different amount, debit on an account other than the payer: the commit fails (INV-01, NFR-C6);
+  - transfer in a currency different from that of an account: rejected by the composite foreign key (INV-07);
+  - `UPDATE` and `DELETE` on `transfer` and `ledger_entry` fail (INV-06);
+  - `UPDATE` of an account's currency, holder or number fails (INV-19).
+- **Concurrency**, with a reconciliation at the end of each: double spending (RC-01), crossed transfers (RC-02), account loaded before the lock (RC-03).
+- **Maximum times:** lock held by the test beyond the limit → `ACCOUNT_BUSY` within the expected time; transaction beyond the maximum duration → rollback without effects.
+- **Reconciliation:** balances of two accounts altered by +x/−x by the owner user → outcome `FAILED` with the two discrepancies.
+
+**Completion criteria.**
+
+- All the tests above are green, also in repeated runs.
+- The SQL issued for the lock, the mechanism of the maximum times and the order of the `INSERT`s with respect to the foreign keys are observed and recorded in the implementation notes of [ADR-0005](adr/0005-lock-pessimistico-ordinato.md) and [ADR-0003](adr/0003-ledger-partita-doppia.md).
+- The reconciliation gives `PASSED` after every concurrency test.
+
+**Risks.**
+
+- Hibernate inserts the entries before the transfer and violates the non-deferred foreign key. Fallback: deferrable foreign key, or ordering of inserts.
+- Hibernate's behaviour with locks and wait times different from expected. Fallback: `SET LOCAL` in explicit SQL.
+- Time spent perfecting the model. Countermeasure: the model is already fixed in the domain model; that is what gets implemented.
 
-**Esperimenti.**
-
-- Togliere il lock e rieseguire RC-01 come semplice test parallelo: fallisce, ma **non sempre**. Poi con l'interleaving forzato: fallisce **sempre**. È la ragione per cui i test di concorrenza forzano l'ordine.
-- Invertire l'ordine dei lock in un solo percorso e provocare un deadlock; leggere l'errore `40P01` nel log di PostgreSQL.
-- Caricare il conto come entità prima del lock e vedere il saldo vecchio usato nel controllo.
-- Inserire da `psql`, come utente applicativo, un trasferimento con una sola registrazione: l'`INSERT` riesce, il `COMMIT` fallisce. È il comportamento di un vincolo differito.
-- Togliere `updatable = false` da una colonna e vedere l'`UPDATE` di Hibernate rifiutato dal database.
-- Chiamare il metodo transazionale tramite `this` e verificare che non si apra alcuna transazione.
-- Lanciare un'eccezione controllata dentro una transazione e verificare che i dati restano scritti.
-
-### M2 — Identità e sessioni
-
-**Obiettivo.** Utenti autenticati con token dal profilo verificato e sessioni revocabili in modo atomico; tutto il resto negato.
-
-**Prerequisiti di progettazione.** DI-12 (profilo JWT), DI-13 (esiti di sicurezza confermati), DI-14 (famiglie e versione di sicurezza), DI-15 (limite agli hash).
-
-**Funzionalità.**
-
-- FR-ID-01, FR-ID-02, FR-ID-03, FR-ID-05: registrazione, accesso, rinnovo con rotazione, uscita. FR-ID-10: meccanismo di revoca atomica.
-- Migrazione `V3`: `app_user` con `security_version`, `user_role`, `refresh_token_family`, `refresh_token`.
-- Emissione dei JWT secondo il profilo di [ADR-0008](adr/0008-autenticazione-jwt-refresh-rotation.md) e loro validazione con il supporto resource server: solo RS256, `typ`, `iss`, `aud`, claim obbligatorie, tolleranza di 30 secondi.
-- Chiavi per lo sviluppo generate da uno script in una cartella esclusa da git; nei test, generate in memoria per ogni contesto.
-- Accesso: verifica Argon2id fuori transazione, limitata da un semaforo; poi, in transazione, `SELECT … FOR SHARE` sull'utente e controllo di hash, versione e stato.
-- Rinnovo: `FOR SHARE` su famiglia e utente, consumo con `UPDATE` condizionale, successore nella stessa famiglia. Un token già consumato riceve `401 REFRESH_TOKEN_INVALID`; la tolleranza tra schede e il rilevamento del riuso arrivano in M5.
-- Uscita: revoca della famiglia.
-- Controllo di `Origin` su rinnovo e uscita; `Cache-Control: no-store` sulle risposte con token; cookie `HttpOnly`.
-- Casi d'uso di autenticazione che restituiscono un risultato (`sealed interface`), introdotti con il contatore dei tentativi falliti, che si conferma anche quando la risposta è `401`. La politica di blocco arriva in M5.
-- Astrazione `CurrentUser` in `platform`, usata dagli altri moduli per conoscere l'utente senza dipendere da Spring Security.
-- Catena di sicurezza definitiva: senza stato, negazione predefinita, `401` nel formato standard.
-
-**Dipendenze.** M0.
-
-**File e moduli.** `…/identity/` (API pubblica, `web`, `application`, `domain`, `persistence`), `…/platform/security/` (configurazione della catena, validatori del token, `CurrentUser`, conversione dei ruoli), `db/V3__identity.sql`, `infra/scripts/generate-dev-keys`, `test/…/identity/`.
-
-**Concetti Java e Spring.**
-
-- **Architettura di Spring Security:** `DelegatingFilterProxy` → `FilterChainProxy` → `SecurityFilterChain`, e l'ordine dei filtri. È la pipeline di middleware di ASP.NET Core, ma con catene multiple selezionate per percorso.
-- **`Authentication` e `SecurityContextHolder`:** l'utente corrente vive in un `ThreadLocal`, l'equivalente di `AsyncLocal<T>` o `AsyncLocalStorage`.
-- **Resource server:** `JwtDecoder`, validatori del token (emittente, destinatario, tempo, tipo), conversione delle claim in autorità (`ROLE_…`); `JwtEncoder` per l'emissione.
-- **`PasswordEncoder` delegante** e il prefisso `{argon2}` nell'hash.
-- **`sealed interface` e `switch` con pattern matching** (Java 21): risultati chiusi dei casi d'uso, controllati dal compilatore. È l'equivalente delle unioni discriminate di TypeScript.
-- **Concorrenza in Java:** `Semaphore` e perché, con i virtual threads, è preferibile a un blocco `synchronized`.
-- **PostgreSQL:** `FOR SHARE` contro `FOR UPDATE` e il loro conflitto.
-- **`ResponseCookie`**, politica di sessione senza stato, ragionamento sul CSRF; login a tempo costante.
-
-**Test.**
-
-- Registrazione → accesso → `GET /me`.
-- Profilo del token: firma alterata, algoritmo diverso o `none`, `typ`, `iss` o `aud` errati, claim mancanti, token non ancora valido o scaduto → `401`.
-- Il rinnovo ruota il token; il token precedente non vale più; uscita → famiglia revocata.
-- Rinnovo contro revoca, con ordine forzato in entrambi i sensi (RC-23); accesso contro cambio di hash e versione simulato dal test (RC-24).
-- Tentativo fallito: contatore incrementato e visibile da una nuova connessione, nonostante la risposta `401`; tentativi paralleli → contatore esatto (RC-12).
-- Limite agli hash: accessi oltre il limite → `503` immediato.
-- `Origin` assente, `null` o diverso → `403 ORIGIN_NOT_ALLOWED`; `Cache-Control: no-store` presente.
-- Formato Argon2 dell'hash (NFR-S1); email unica anche con registrazioni parallele (RC-09).
-- Email inesistente e password errata producono la stessa risposta.
-- Nessun endpoint fuori da `/auth` risponde senza token.
-
-**Criteri di completamento.** Il flusso completo funziona tramite MockMvc con la catena di sicurezza reale; nessuna chiave privata nel repository.
-
-**Rischi.**
-
-- Molte guide su Spring Security descrivono API rimosse (ad esempio `WebSecurityConfigurerAdapter`). Contromisura: solo documentazione ufficiale della versione in uso; l'API esatta dei validatori va verificata lì.
-- Argon2 rallenta la suite di test. Contromisura: parametri ridotti nel profilo `test`.
-- Il cookie `Secure` su `http://localhost`: i browser principali trattano `localhost` come contesto sicuro, ma va verificato sul browser usato.
-
-**Esperimenti.**
-
-- Stampare all'avvio l'elenco dei filtri della catena e seguirne l'ordine.
-- Firmare un token con `aud` sbagliato usando la chiave corretta e vederlo respinto.
-- Togliere `FOR SHARE` dal rinnovo e riprodurre RC-23 con l'interleaving forzato.
-- Lanciare un'eccezione invece di restituire un risultato e vedere il contatore dei tentativi tornare indietro con il rollback.
-
-### M3 — API di conti, bonifici e idempotenza
-
-**Obiettivo.** Il nucleo esposto via REST, con idempotenza a risposta salvata, verifica degli esiti, controllo di proprietà e paginazione a cursore.
+**Experiments.**
+
+- Remove the lock and re-run RC-01 as a plain parallel test: it fails, but **not always**. Then with the forced interleaving: it fails **every time**. This is why the concurrency tests force the order.
+- Invert the lock order in a single path and provoke a deadlock; read the `40P01` error in the PostgreSQL log.
+- Load the account as an entity before the lock and see the stale balance used in the check.
+- Insert from `psql`, as the application user, a transfer with a single entry: the `INSERT` succeeds, the `COMMIT` fails. It is the behaviour of a deferred constraint.
+- Remove `updatable = false` from a column and see Hibernate's `UPDATE` rejected by the database.
+- Call the transactional method through `this` and verify that no transaction is opened.
+- Throw a checked exception inside a transaction and verify that the data stays written.
+
+### M2 — Identity and sessions
+
+**Goal.** Authenticated users with tokens of a verified profile and sessions revocable atomically; everything else denied.
+
+**Design prerequisites.** DI-12 (JWT profile), DI-13 (committed security outcomes), DI-14 (families and security version), DI-15 (limit on hashes).
+
+**Features.**
+
+- FR-ID-01, FR-ID-02, FR-ID-03, FR-ID-05: sign-up, login, renewal with rotation, logout. FR-ID-10: atomic revocation mechanism.
+- Migration `V3`: `app_user` with `security_version`, `user_role`, `refresh_token_family`, `refresh_token`.
+- Issuing of JWTs according to the profile of [ADR-0008](adr/0008-autenticazione-jwt-refresh-rotation.md) and their validation with the resource server support: RS256 only, `typ`, `iss`, `aud`, mandatory claims, 30-second tolerance.
+- Development keys generated by a script into a folder excluded from git; in tests, generated in memory for each context.
+- Login: Argon2id verification outside the transaction, bounded by a semaphore; then, in a transaction, `SELECT … FOR SHARE` on the user and check of hash, version and status.
+- Renewal: `FOR SHARE` on family and user, consumption with a conditional `UPDATE`, successor in the same family. A token already consumed gets `401 REFRESH_TOKEN_INVALID`; the tolerance between tabs and reuse detection arrive in M5.
+- Logout: revocation of the family.
+- `Origin` check on renewal and logout; `Cache-Control: no-store` on responses with tokens; `HttpOnly` cookie.
+- Authentication use cases that return a result (`sealed interface`), introduced with the failed-attempt counter, which is committed even when the response is `401`. The lockout policy arrives in M5.
+- `CurrentUser` abstraction in `platform`, used by the other modules to know the user without depending on Spring Security.
+- Final security chain: stateless, default deny, `401` in the standard format.
+
+**Dependencies.** M0.
+
+**Files and modules.** `…/identity/` (public API, `web`, `application`, `domain`, `persistence`), `…/platform/security/` (chain configuration, token validators, `CurrentUser`, role conversion), `db/V3__identity.sql`, `infra/scripts/generate-dev-keys`, `test/…/identity/`.
+
+**Java and Spring concepts.**
+
+- **Spring Security architecture:** `DelegatingFilterProxy` → `FilterChainProxy` → `SecurityFilterChain`, and the order of the filters. It is ASP.NET Core's middleware pipeline, but with multiple chains selected by path.
+- **`Authentication` and `SecurityContextHolder`:** the current user lives in a `ThreadLocal`, the equivalent of `AsyncLocal<T>` or `AsyncLocalStorage`.
+- **Resource server:** `JwtDecoder`, token validators (issuer, audience, time, type), conversion of claims into authorities (`ROLE_…`); `JwtEncoder` for issuing.
+- **Delegating `PasswordEncoder`** and the `{argon2}` prefix in the hash.
+- **`sealed interface` and `switch` with pattern matching** (Java 21): closed results of the use cases, checked by the compiler. It is the equivalent of TypeScript's discriminated unions.
+- **Concurrency in Java:** `Semaphore` and why, with virtual threads, it is preferable to a `synchronized` block.
+- **PostgreSQL:** `FOR SHARE` versus `FOR UPDATE` and how they conflict.
+- **`ResponseCookie`**, stateless session policy, reasoning about CSRF; constant-time login.
+
+**Tests.**
+
+- Sign-up → login → `GET /me`.
+- Token profile: altered signature, different algorithm or `none`, wrong `typ`, `iss` or `aud`, missing claims, token not yet valid or expired → `401`.
+- Renewal rotates the token; the previous token is no longer valid; logout → family revoked.
+- Renewal against revocation, with forced order in both directions (RC-23); login against a change of hash and version simulated by the test (RC-24).
+- Failed attempt: counter incremented and visible from a new connection, despite the `401` response; parallel attempts → exact counter (RC-12).
+- Limit on hashes: logins beyond the limit → immediate `503`.
+- `Origin` absent, `null` or different → `403 ORIGIN_NOT_ALLOWED`; `Cache-Control: no-store` present.
+- Argon2 format of the hash (NFR-S1); unique email even with parallel sign-ups (RC-09).
+- Non-existent email and wrong password produce the same response.
+- No endpoint outside `/auth` answers without a token.
+
+**Completion criteria.** The full flow works through MockMvc with the real security chain; no private key in the repository.
+
+**Risks.**
+
+- Many guides on Spring Security describe removed APIs (for example `WebSecurityConfigurerAdapter`). Countermeasure: only the official documentation of the version in use; the exact API of the validators must be checked there.
+- Argon2 slows down the test suite. Countermeasure: reduced parameters in the `test` profile.
+- The `Secure` cookie on `http://localhost`: the main browsers treat `localhost` as a secure context, but it must be checked on the browser in use.
+
+**Experiments.**
+
+- Print the list of filters of the chain at startup and follow their order.
+- Sign a token with the wrong `aud` using the correct key and see it rejected.
+- Remove `FOR SHARE` from the renewal and reproduce RC-23 with the forced interleaving.
+- Throw an exception instead of returning a result and see the attempt counter go back with the rollback.
+
+### M3 — Accounts, transfers and idempotency API
+
+**Goal.** The core exposed over REST, with saved-response idempotency, outcome checks, ownership checks and cursor pagination.
 
-**Prerequisiti di progettazione.** DI-08 (risposta salvata), DI-09 (idempotenza nel servizio), DI-10 (finestra di conservazione), DI-11 (verifica degli esiti, parte API).
+**Design prerequisites.** DI-08 (saved response), DI-09 (idempotency in the service), DI-10 (retention window), DI-11 (outcome checks, API part).
 
-**Funzionalità.**
+**Features.**
 
-- Conti: FR-AC-01 (con limite di 5 protetto da lock consultivo, RC-08), FR-AC-02, FR-AC-03, FR-AC-04.
-- Bonifici: FR-TR-01, FR-TR-04, FR-TR-05, FR-TR-06; API di verifica del beneficiario (FR-TR-07, l'interfaccia arriva in M5).
-- Idempotenza in `platform` (migrazione `V4`):
-  - lock consultivo della chiave;
-  - impronta canonica;
-  - risposta salvata (codice, `Location`, corpo esatto);
-  - il controller invia sempre il corpo salvato.
-- `GET /idempotency-keys/{key}` con esiti `COMPLETED`, `IN_PROGRESS` e `404` (FR-TR-10, parte API).
-- Cursori opachi legati ai filtri.
-- Documento OpenAPI generato e salvato nel repository; tipi TypeScript generati. Il controllo di allineamento in CI arriva in M5.
+- Accounts: FR-AC-01 (with the limit of 5 protected by an advisory lock, RC-08), FR-AC-02, FR-AC-03, FR-AC-04.
+- Transfers: FR-TR-01, FR-TR-04, FR-TR-05, FR-TR-06; payee check API (FR-TR-07, the interface arrives in M5).
+- Idempotency in `platform` (migration `V4`):
+  - advisory lock on the key;
+  - canonical fingerprint;
+  - saved response (status code, `Location`, exact body);
+  - the controller always sends the saved body.
+- `GET /idempotency-keys/{key}` with outcomes `COMPLETED`, `IN_PROGRESS` and `404` (FR-TR-10, API part).
+- Opaque cursors bound to the filters.
+- OpenAPI document generated and saved in the repository; TypeScript types generated. The alignment check in CI arrives in M5.
 
-**Dipendenze.** M1, M2.
+**Dependencies.** M1, M2.
 
-**File e moduli.** `…/ledger/web/` (controller e DTO), `…/ledger/application/` (casi d'uso di conti e bonifici), `…/platform/idempotency/`, `…/platform/web/` (cursori, traduzione degli errori di vincolo), `db/V4__idempotency.sql`, `backend/openapi.json`, `test/…/ledger/web/`, `test/…/platform/idempotency/`.
+**Files and modules.** `…/ledger/web/` (controllers and DTOs), `…/ledger/application/` (account and transfer use cases), `…/platform/idempotency/`, `…/platform/web/` (cursors, translation of constraint errors), `db/V4__idempotency.sql`, `backend/openapi.json`, `test/…/ledger/web/`, `test/…/platform/idempotency/`.
 
-**Concetti Java e Spring.**
+**Java and Spring concepts.**
 
-- **Ciclo di una richiesta in Spring MVC:** `DispatcherServlet`, `HandlerMapping`, argument resolver, `HttpMessageConverter`. È il percorso che in ASP.NET Core fanno routing, model binding e formatter.
-- **Bean Validation:** `@Valid`, vincoli personalizzati (`ConstraintValidator`), errori raccolti per campo.
-- **DTO come record;** perché non serializzare mai le entità.
-- **Inviare un corpo già serializzato** (`ResponseEntity` con il JSON salvato) e documentarne comunque lo schema per springdoc.
-- **Traduzione delle eccezioni:** dalla violazione di un vincolo SQL a `DataIntegrityViolationException`, fino a un codice applicativo.
-- **SQL nativo** con `JdbcClient`; **lock consultivi** di PostgreSQL (`pg_advisory_xact_lock`) per idempotenza e *write skew*.
-- **Paginazione a cursore** e indici composti.
-- **springdoc:** come il documento OpenAPI viene ricavato da controller e annotazioni.
+- **Request lifecycle in Spring MVC:** `DispatcherServlet`, `HandlerMapping`, argument resolvers, `HttpMessageConverter`. It is the path that routing, model binding and formatters cover in ASP.NET Core.
+- **Bean Validation:** `@Valid`, custom constraints (`ConstraintValidator`), errors collected per field.
+- **DTOs as records;** why entities are never serialised.
+- **Sending an already serialised body** (`ResponseEntity` with the saved JSON) and still documenting its schema for springdoc.
+- **Exception translation:** from the violation of an SQL constraint to `DataIntegrityViolationException`, up to an application code.
+- **Native SQL** with `JdbcClient`; PostgreSQL **advisory locks** (`pg_advisory_xact_lock`) for idempotency and *write skew*.
+- **Cursor pagination** and composite indexes.
+- **springdoc:** how the OpenAPI document is derived from controllers and annotations.
 
-**Test.**
+**Tests.**
 
-- **Idempotenza:**
-  - ripetizione in sequenza (RC-04);
-  - 20 richieste identiche in parallelo, un trasferimento e 19 replay con corpo identico byte per byte (RC-05, INV-11, INV-21);
-  - stessa chiave con contenuto diverso → `422`;
-  - un errore non consuma la chiave;
-  - conto aperto, movimentato, apertura ripetuta → corpo originale con saldo `0.00`;
-  - bonifico, cambio di nome dell'ordinante, replay → nomi originali;
-  - chiave scaduta ma non ancora rimossa (orologio +25 ore) → replay; dopo la pulizia → nuova esecuzione.
-- **Verifica degli esiti:**
-  - lock della chiave tenuto dal test → `IN_PROGRESS` (RC-25);
-  - filtro di test che scarta la risposta dopo il commit → `COMPLETED` con la stessa `Location`, poi un nuovo `POST` con la stessa chiave è un replay, e il trasferimento è uno solo;
-  - chiave mai usata → `404`;
-  - chiave di un altro utente → `404`.
-- **Proprietà:** per ogni endpoint con identificatore, la risorsa di un altro utente restituisce `404` (NFR-S3).
-- **Conti:** aperture parallele, al più 5 conti (RC-08, INV-13); collisione forzata del numero di conto (RC-10).
-- **Estratto:** nessun duplicato né salto con inserimenti tra una pagina e l'altra (RC-20); cursore non valido → `400`.
-- **Validazione:** formato degli errori per campo; importo con troppi decimali rifiutato; `WORLD` come beneficiario → `canReceive: false` e `422`.
+- **Idempotency:**
+  - repetition in sequence (RC-04);
+  - 20 identical requests in parallel, one transfer and 19 replays with a body identical byte for byte (RC-05, INV-11, INV-21);
+  - same key with different content → `422`;
+  - an error does not consume the key;
+  - account opened, used, opening repeated → original body with balance `0.00`;
+  - transfer, change of the payer's name, replay → original names;
+  - key expired but not yet removed (clock +25 hours) → replay; after the cleanup → new execution.
+- **Outcome checks:**
+  - key lock held by the test → `IN_PROGRESS` (RC-25);
+  - test filter that discards the response after the commit → `COMPLETED` with the same `Location`, then a new `POST` with the same key is a replay, and there is only one transfer;
+  - key never used → `404`;
+  - another user's key → `404`.
+- **Ownership:** for every endpoint with an identifier, another user's resource returns `404` (NFR-S3).
+- **Accounts:** parallel openings, at most 5 accounts (RC-08, INV-13); forced collision of the account number (RC-10).
+- **Statement:** no duplicates or gaps with inserts between one page and the next (RC-20); invalid cursor → `400`.
+- **Validation:** format of the errors per field; amount with too many decimals rejected; `WORLD` as payee → `canReceive: false` and `422`.
 
-**Criteri di completamento.** I criteri di accettazione di US-03, US-04, US-05 e US-06 (parte server) sono automatizzati; documento OpenAPI e tipi TypeScript sono salvati e allineati.
+**Completion criteria.** The acceptance criteria of US-03, US-04, US-05 and US-06 (server part) are automated; OpenAPI document and TypeScript types are saved and aligned.
 
-**Rischi.**
+**Risks.**
 
-- Un controller che restituisce JSON già serializzato perde lo schema nel documento OpenAPI. Contromisura: schema dichiarato esplicitamente nelle annotazioni.
-- Compatibilità di springdoc (ripiego deciso in M0).
+- A controller that returns already serialised JSON loses the schema in the OpenAPI document. Countermeasure: schema declared explicitly in the annotations.
+- springdoc compatibility (fallback decided in M0).
 
-**Esperimenti.**
+**Experiments.**
 
-- Inviare due volte la stessa richiesta con `curl` e confrontare l'impronta SHA-256 dei due corpi.
-- Lanciare 20 richieste in parallelo con un piccolo script e contare i trasferimenti nel database.
-- Aprire una transazione in `psql`, prendere il lock consultivo della chiave e chiamare la verifica: `IN_PROGRESS`. Chiudere la transazione e richiamarla.
-- Con 100.000 movimenti di prova, confrontare il piano di esecuzione della paginazione a offset con quello a cursore a profondità crescente.
+- Send the same request twice with `curl` and compare the SHA-256 fingerprints of the two bodies.
+- Launch 20 requests in parallel with a small script and count the transfers in the database.
+- Open a transaction in `psql`, take the key's advisory lock and call the check: `IN_PROGRESS`. Close the transaction and call it again.
+- With 100,000 test movements, compare the execution plan of offset pagination with that of cursor pagination at increasing depth.
 
-### M4 — Frontend minimo e demo
+### M4 — Minimal front end and demo
 
-**Obiettivo.** La fetta verticale utilizzabile dall'interfaccia, con recupero degli esiti incerti, e la demo del nucleo.
+**Goal.** The vertical slice usable from the interface, with recovery of uncertain outcomes, and the core demo.
 
-**Prerequisiti di progettazione.** DI-11 (verifica degli esiti, parte client), DI-16 (seed idempotente).
+**Design prerequisites.** DI-11 (outcome checks, client part), DI-16 (idempotent seed).
 
-**Funzionalità.**
+**Features.**
 
-- Scaffold del frontend: Vite, React, TypeScript, Tailwind, shadcn/ui, TanStack Query, proxy di sviluppo verso `/api`.
-- Pagine: accesso e registrazione, elenco dei conti, estratto con caricamento progressivo, bonifico con conferma. La verifica del beneficiario nell'interfaccia arriva in M5.
-- Client HTTP: access token in memoria; un solo rinnovo alla volta nella stessa scheda; chiave di idempotenza generata alla conferma e riusata nei tentativi.
-- Esiti incerti, secondo la [specifica API](API_SPECIFICATION.md#84-obblighi-del-client):
-  - record minimo in `localStorage` (`key`, `operation`, `createdAt`);
-  - stato "esito da verificare" e verifica tramite il backend, con finestra di assestamento di 60 secondi e limite di 23 ore;
-  - avviso con conferma esplicita prima di un nuovo bonifico mentre un esito è da verificare.
-- Messaggi di errore in italiano ricavati dal codice applicativo.
-- Importi gestiti come stringhe o come `BigInt` in unità minori, mai come `number`; formattazione con `Intl.NumberFormat`, che accetta stringhe decimali.
-- Dati demo minimi (FR-SI-01), creati con il profilo `demo` da un `ApplicationRunner`. Ogni passo è idempotente per chiave naturale e protetto dagli stessi lock delle operazioni ordinarie: unicità dell'email; lock consultivo per utente prima di aprire i conti; deposito iniziale con la precondizione "progressivo del conto uguale a zero", controllata sotto il lock del conto.
-- Nel profilo `demo`, riconciliazione eseguita all'avvio dopo il seed, con esito nel log.
-- Copione della demo nel README.
+- Front-end scaffold: Vite, React, TypeScript, Tailwind, shadcn/ui, TanStack Query, development proxy to `/api`.
+- Pages: login and sign-up, list of accounts, statement with progressive loading, transfer with confirmation. The payee check in the interface arrives in M5.
+- HTTP client: access token in memory; a single renewal at a time in the same tab; idempotency key generated at confirmation and reused in the attempts.
+- Uncertain outcomes, according to the [API specification](API_SPECIFICATION.md#84-client-obligations):
+  - minimal record in `localStorage` (`key`, `operation`, `createdAt`);
+  - "outcome to be checked" state and check through the backend, with a 60-second settling window and a 23-hour limit;
+  - warning with explicit confirmation before a new transfer while an outcome is to be checked.
+- Error messages in Italian derived from the application code.
+- Amounts handled as strings or as `BigInt` in minor units, never as `number`; formatting with `Intl.NumberFormat`, which accepts decimal strings.
+- Minimal demo data (FR-SI-01), created with the `demo` profile by an `ApplicationRunner`. Each step is idempotent by natural key and protected by the same locks as ordinary operations: email uniqueness; advisory lock per user before opening the accounts; initial deposit with the precondition "account sequence number equal to zero", checked under the account's lock.
+- In the `demo` profile, reconciliation run at startup after the seed, with the outcome in the log.
+- Demo script in the README.
 
-Immagini Docker e nginx arrivano in M5.
+Docker images and nginx arrive in M5.
 
-**Dipendenze.** M3.
+**Dependencies.** M3.
 
-**File e moduli.** `frontend/` (scaffold), `fe/features/auth/`, `fe/features/accounts/`, `fe/features/transfers/`, `fe/shared/api/`, `fe/shared/money/`, `fe/shared/pending-operations/`, `…/simulation/` (dati demo), `README.md`.
+**Files and modules.** `frontend/` (scaffold), `fe/features/auth/`, `fe/features/accounts/`, `fe/features/transfers/`, `fe/shared/api/`, `fe/shared/money/`, `fe/shared/pending-operations/`, `…/simulation/` (demo data), `README.md`.
 
-**Concetti Java e Spring.**
+**Java and Spring concepts.**
 
-- `ApplicationRunner` e attivazione condizionata dal profilo.
-- Idempotenza di un processo a più passi senza un lock globale: chiavi naturali più i lock già esistenti del dominio.
+- `ApplicationRunner` and activation conditional on the profile.
+- Idempotency of a multi-step process without a global lock: natural keys plus the domain's existing locks.
 
-**Concetti frontend.** Cache e invalidazione con TanStack Query; caricamento progressivo con cursore; una piccola macchina a stati per le operazioni da verificare; timer finti nei test.
+**Front-end concepts.** Caching and invalidation with TanStack Query; progressive loading with a cursor; a small state machine for the operations to be checked; fake timers in tests.
 
-**Test.**
+**Tests.**
 
 - **Vitest:**
-  - conversione e formattazione degli importi, anche molto grandi, senza perdita di precisione;
-  - validazione del modulo di bonifico;
-  - un solo rinnovo per più `401` simultanei;
-  - macchina a stati delle operazioni da verificare, con ogni riga della tabella della specifica API, incluse le soglie di 60 secondi e 23 ore;
-  - il record in `localStorage` contiene solo i tre campi ammessi.
-- **Backend:** due seed simultanei; seed interrotto dopo ogni passo e ripetuto; totali dei saldi uguali a quelli attesi (RC-26).
-- **Verifica manuale** con il copione della demo.
+  - conversion and formatting of amounts, even very large ones, without loss of precision;
+  - validation of the transfer form;
+  - a single renewal for several simultaneous `401`s;
+  - state machine of the operations to be checked, with every row of the API specification's table, including the 60-second and 23-hour thresholds;
+  - the record in `localStorage` contains only the three allowed fields.
+- **Backend:** two simultaneous seeds; seed interrupted after each step and repeated; balance totals equal to the expected ones (RC-26).
+- **Manual check** with the demo script.
 
-**Criteri di completamento.** I criteri della demo del nucleo (sezione 4.1) sono soddisfatti. Tag `demo-core`.
+**Completion criteria.** The core demo criteria (section 4.1) are met. Tag `demo-core`.
 
-**Rischi.** Le rifiniture dell'interfaccia assorbono tempo. Contromisura: componenti predefiniti di shadcn/ui, aspetto curato ma non personalizzato; caricamento con un pulsante "carica altri" invece dello scorrimento continuo, se serve.
+**Risks.** Interface polish absorbs time. Countermeasure: default shadcn/ui components, a tidy but not customised look; loading with a "load more" button instead of infinite scrolling, if needed.
 
-### M5 — Sicurezza avanzata, audit e nginx
+### M5 — Advanced security, audit and nginx
 
-**Obiettivo.** Chiudere i requisiti di sicurezza, rendere tracciabile ogni azione rilevante e portare l'applicazione dietro il proxy.
+**Goal.** Close the security requirements, make every relevant action traceable and put the application behind the proxy.
 
-**Prerequisiti di progettazione.** DI-13 (parte M5), DI-18 (rinnovo tra schede), DI-19 (verifica corrente delle autorizzazioni), DI-20 (audit dei `404` mascherati).
+**Design prerequisites.** DI-13 (M5 part), DI-18 (renewal across tabs), DI-19 (current check of authorisations), DI-20 (audit of masked `404`s).
 
-**Funzionalità.**
+**Features.**
 
-- FR-ID-04: rilevamento del riuso, con tolleranza di 10 secondi e `401 REFRESH_TOKEN_ROTATED` senza `Set-Cookie`. Oltre la tolleranza, revoca della famiglia confermata con il risultato del caso d'uso.
-- FR-ID-06: blocco temporaneo dopo 5 tentativi falliti.
-- FR-ID-07: cambio password con incremento della versione di sicurezza. FR-ID-08: modifica del profilo.
-- FR-AU-01: modulo `audit` (migrazione `V5`) secondo [ADR-0012](adr/0012-audit-sincrono-e-immutabilita.md). Il flusso di registrazione del ledger scrive l'audit (passo 7).
-- Audit dei `404` su conti e trasferimenti (DI-20).
-- Filtro di verifica della versione di sicurezza su `/ops/**` e sui `POST` che muovono denaro o aprono conti (DI-19).
-- Coordinamento del rinnovo tra schede con la Web Locks API (DI-18).
-- Interfaccia per la verifica del beneficiario (FR-TR-07).
-- Immagini Docker (backend in due stadi, frontend servito da nginx); nginx con stessa origine, limiti di frequenza, header di sicurezza e timeout coerenti con la sezione 10.3 dell'architettura; Docker Compose completo.
-- CI: controllo di allineamento del contratto OpenAPI e build delle immagini.
-- Log senza segreti (NFR-S5).
-- Prima versione della matrice ruolo × endpoint: il test elenca tutti gli endpoint registrati e fallisce per quelli non classificati.
+- FR-ID-04: reuse detection, with a 10-second tolerance and `401 REFRESH_TOKEN_ROTATED` without `Set-Cookie`. Beyond the tolerance, revocation of the family committed with the result of the use case.
+- FR-ID-06: temporary lockout after 5 failed attempts.
+- FR-ID-07: password change with increment of the security version. FR-ID-08: profile change.
+- FR-AU-01: `audit` module (migration `V5`) according to [ADR-0012](adr/0012-audit-sincrono-e-immutabilita.md). The ledger's posting flow writes the audit (step 7).
+- Audit of `404`s on accounts and transfers (DI-20).
+- Security version check filter on `/ops/**` and on the `POST`s that move money or open accounts (DI-19).
+- Coordination of the renewal across tabs with the Web Locks API (DI-18).
+- Interface for the payee check (FR-TR-07).
+- Docker images (two-stage backend, front end served by nginx); nginx with same origin, rate limits, security headers and timeouts consistent with section 10.3 of the architecture; complete Docker Compose.
+- CI: OpenAPI contract alignment check and image build.
+- Logs without secrets (NFR-S5).
+- First version of the role × endpoint matrix: the test lists every registered endpoint and fails for those not classified.
 
-**Dipendenze.** M3, M4.
+**Dependencies.** M3, M4.
 
-**Concetti Java e Spring.**
+**Java and Spring concepts.**
 
-- **Propagazione `MANDATORY` e `REQUIRES_NEW`:** `REQUIRES_NEW` sospende la transazione corrente e ne apre un'altra su **una seconda connessione**. Sotto carico può esaurire il pool; per questo gli esiti negativi delle operazioni di business si registrano dopo il rollback, e non dentro la transazione fallita.
-- **Eventi di Spring Security:** `AuthenticationEntryPoint`, `AccessDeniedHandler`, eventi di autenticazione.
-- **Sicurezza sui metodi:** `@PreAuthorize`, espressioni SpEL, prefisso `ROLE_`.
-- **Elenco degli endpoint** tramite `RequestMappingHandlerMapping`; test parametrizzati (`@ParameterizedTest`).
+- **`MANDATORY` and `REQUIRES_NEW` propagation:** `REQUIRES_NEW` suspends the current transaction and opens another on **a second connection**. Under load it can exhaust the pool; for this reason negative outcomes of business operations are recorded after the rollback, and not inside the failed transaction.
+- **Spring Security events:** `AuthenticationEntryPoint`, `AccessDeniedHandler`, authentication events.
+- **Method security:** `@PreAuthorize`, SpEL expressions, the `ROLE_` prefix.
+- **Listing the endpoints** through `RequestMappingHandlerMapping`; parameterised tests (`@ParameterizedTest`).
 
-**Test.**
+**Tests.**
 
-- RC-11 con tolleranza; riuso oltre la tolleranza → famiglia revocata, verificato da una nuova connessione.
-- Blocco dopo 5 tentativi.
-- Criteri di US-02 e US-14.
-- Immutabilità dell'audit (INV-16).
-- Token di un operatore conservato, poi revoca del ruolo o disabilitazione → `401` su deposito, prelievo, storno e gestione ruoli (NFR-S8).
-- Conto altrui e conto inesistente: stessa risposta `404` e stessa voce di audit.
-- Playwright con due schede attraverso nginx: rinnovo simultaneo, ordine delle risposte invertito, risposta vincente ritardata.
-- Assenza di segreti nei log degli endpoint di autenticazione.
-- Matrice dei ruoli per gli endpoint esistenti.
+- RC-11 with tolerance; reuse beyond the tolerance → family revoked, verified from a new connection.
+- Lockout after 5 attempts.
+- Criteria of US-02 and US-14.
+- Immutability of the audit (INV-16).
+- An operator's token kept, then role revocation or disabling → `401` on deposit, withdrawal, reversal and role management (NFR-S8).
+- Another user's account and a non-existent account: same `404` response and same audit entry.
+- Playwright with two tabs through nginx: simultaneous renewal, reversed order of responses, delayed winning response.
+- No secrets in the logs of the authentication endpoints.
+- Role matrix for the existing endpoints.
 
-**Criteri di completamento.** NFR-S1…S8 hanno un test automatico; NFR-S7 ha anche una procedura di verifica manuale sul proxy.
+**Completion criteria.** NFR-S1…S8 have an automated test; NFR-S7 also has a manual verification procedure on the proxy.
 
-**Rischi.** Uso scorretto di `REQUIRES_NEW` che esaurisce il pool; volume dell'audit pari a quello dei trasferimenti (accettato, misurato in M10); configurazione di nginx e cookie.
+**Risks.** Incorrect use of `REQUIRES_NEW` that exhausts the pool; audit volume equal to that of transfers (accepted, measured in M10); nginx and cookie configuration.
 
-### M6 — Outbox e notifiche
+### M6 — Outbox and notifications
 
-**Obiettivo.** Elaborazione asincrona affidabile e primo consumatore reale.
+**Goal.** Reliable asynchronous processing and the first real consumer.
 
-**Prerequisiti di progettazione.** DI-21 (protocollo del worker), DI-22 (contratto degli eventi), DI-23 (parte worker).
+**Design prerequisites.** DI-21 (worker protocol), DI-22 (event contract), DI-23 (worker part).
 
-**Funzionalità.**
+**Features.**
 
-- Outbox in `platform` (migrazione `V6`): `OutboxPublisher` utilizzabile solo dentro una transazione attiva; registro dei consumatori (`OutboxHandler` con nome stabile); una consegna per consumatore.
-- Worker secondo DI-21: una transazione per consegna, che la acquisisce, la elabora e la completa; fallimenti registrati con aggiornamento condizionale; attesa crescente; `DEAD` dopo 10 tentativi; al più 1–2 connessioni.
-- `TransferPosted` versione 1, pubblicato dal ledger (passo 7), con il payload definito in DI-22.
-- Modulo `notifications` (migrazione `V7`): consumatore che crea `TRANSFER_RECEIVED` e `TRANSFER_SENT` (FR-NO-01); API delle notifiche (FR-NO-02); notifica di sicurezza (FR-NO-03).
-- Frontend: icona delle notifiche con interrogazione periodica e aggiornamento al ritorno sulla scheda.
-- Lavori di pulizia con lock consultivo, tramite un'utilità in `platform` riusata in M7.
+- Outbox in `platform` (migration `V6`): `OutboxPublisher` usable only inside an active transaction; registry of consumers (`OutboxHandler` with a stable name); one delivery per consumer.
+- Worker according to DI-21: one transaction per delivery, which acquires, processes and completes it; failures recorded with a conditional update; increasing wait; `DEAD` after 10 attempts; at most 1–2 connections.
+- `TransferPosted` version 1, published by the ledger (step 7), with the payload defined in DI-22.
+- `notifications` module (migration `V7`): consumer that creates `TRANSFER_RECEIVED` and `TRANSFER_SENT` (FR-NO-01); notifications API (FR-NO-02); security notification (FR-NO-03).
+- Front end: notification icon with periodic polling and refresh when returning to the tab.
+- Cleanup jobs with an advisory lock, through a utility in `platform` reused in M7.
 
-**Dipendenze.** M1 (eventi del ledger). Il consumatore di sicurezza usa M5.
+**Dependencies.** M1 (ledger events). The security consumer uses M5.
 
-**Concetti Java e Spring.**
+**Java and Spring concepts.**
 
-- **`@Scheduled`** e lo scheduler; con i virtual threads attivi, i lavori pianificati girano su virtual threads.
-- **Transazioni programmatiche** con `TransactionTemplate`, e quando preferirle a `@Transactional`.
-- **Iniezione di collezioni** (`List<OutboxHandler>`): Spring raccoglie tutti i bean di un tipo, come `IEnumerable<T>` nel container di .NET.
-- **Savepoint e persistence context:** perché un rollback a un savepoint non riporta indietro lo stato di Hibernate.
-- **Arresto ordinato del worker** (`SmartLifecycle`); consegna *at-least-once* ed effetti applicati una volta.
+- **`@Scheduled`** and the scheduler; with virtual threads enabled, scheduled jobs run on virtual threads.
+- **Programmatic transactions** with `TransactionTemplate`, and when to prefer them to `@Transactional`.
+- **Collection injection** (`List<OutboxHandler>`): Spring collects every bean of a type, like `IEnumerable<T>` in the .NET container.
+- **Savepoints and persistence context:** why a rollback to a savepoint does not bring back Hibernate's state.
+- **Graceful shutdown of the worker** (`SmartLifecycle`); *at-least-once* delivery and effects applied once.
 
-**Test.** Rollback senza evento (INV-17); arresto reale del processo a metà consegna (NFR-R1, RC-16); consumatore che fallisce sempre e finisce in `DEAD` con orologio di test (NFR-R2); due worker sulla stessa coda (RC-15); fallimento registrato dopo un completamento altrui (RC-27); evento riconsegnato senza duplicati (RC-18); contratto di serializzazione di `TransferPosted` v1; criteri di US-10.
+**Tests.** Rollback without an event (INV-17); real process stop halfway through a delivery (NFR-R1, RC-16); consumer that always fails and ends in `DEAD` with a test clock (NFR-R2); two workers on the same queue (RC-15); failure recorded after someone else's completion (RC-27); event delivered again without duplicates (RC-18); serialisation contract of `TransferPosted` v1; criteria of US-10.
 
-**Criteri di completamento.** Il ritardo di consegna è visibile nei log; [ADR-0007](adr/0007-transactional-outbox.md) è aggiornato con l'intervallo di polling verificato.
+**Completion criteria.** The delivery delay is visible in the logs; [ADR-0007](adr/0007-transactional-outbox.md) is updated with the verified polling interval.
 
-**Rischi.** Test dipendenti dai tempi (contromisura: scheduler disattivato nei test e worker invocato direttamente; Awaitility dove serve attendere); transazioni del worker che trattengono connessioni.
+**Risks.** Timing-dependent tests (countermeasure: scheduler disabled in tests and worker invoked directly; Awaitility where waiting is needed); worker transactions that hold connections.
 
-**Esperimenti.**
+**Experiments.**
 
-- Fermare l'applicazione con consegne in attesa e verificare che al riavvio vengano elaborate.
-- Avviare due worker e osservare con `pg_locks` le righe bloccate da ciascuno.
-- Prelevare le consegne in blocco in una transazione ed elaborarle in transazioni separate: osservare un secondo worker che prende le stesse righe.
+- Stop the application with pending deliveries and verify that they are processed on restart.
+- Start two workers and observe with `pg_locks` the rows locked by each.
+- Pick up the deliveries in bulk in one transaction and process them in separate transactions: observe a second worker taking the same rows.
 
-### M7 — Operatività essenziale e lavori in background
+### M7 — Essential operations and background jobs
 
-**Obiettivo.** Gli strumenti di back-office, ciascuno autorizzato e tracciato, e lavori su richiesta che sopravvivono a un riavvio.
+**Goal.** The back-office tools, each authorised and traced, and on-demand jobs that survive a restart.
 
-**Prerequisiti di progettazione.** DI-24 (lavori in background), DI-25 (contratti della sezione operativa).
+**Design prerequisites.** DI-24 (background jobs), DI-25 (contracts of the operations section).
 
-**Funzionalità del livello 1.**
+**Level 1 features.**
 
-- FR-ID-09: ruoli, abilitazione e disabilitazione degli utenti, con incremento della versione di sicurezza.
-- FR-AC-05: blocco e sblocco dei conti (RC-06).
-- FR-TR-08: depositi e prelievi via API; FR-TR-09: storno (RC-07); `GET /ops/transfers/{id}`.
-- FR-OP-01: ricerca di utenti e conti. FR-OP-02: consultazione dell'audit. FR-OP-03: monitor dell'outbox e retry.
-- FR-OP-04: riconciliazione su richiesta tramite lavoro durevole (DI-24) e pianificata, con una sola istanza alla volta (RC-19).
-- Interfaccia essenziale: ricerca dei conti, blocco e sblocco, depositi e prelievi, esito delle riconciliazioni.
+- FR-ID-09: roles, enabling and disabling of users, with increment of the security version.
+- FR-AC-05: freezing and unfreezing of accounts (RC-06).
+- FR-TR-08: deposits and withdrawals via the API; FR-TR-09: reversal (RC-07); `GET /ops/transfers/{id}`.
+- FR-OP-01: search of users and accounts. FR-OP-02: audit consultation. FR-OP-03: outbox monitor and retry.
+- FR-OP-04: on-demand reconciliation through a durable job (DI-24) and scheduled, with a single instance at a time (RC-19).
+- Essential interface: account search, freeze and unfreeze, deposits and withdrawals, outcome of reconciliations.
 
-**Livello 2.** Interfaccia per utenti e ruoli, filtri dell'audit, monitor dell'outbox.
+**Level 2.** Interface for users and roles, audit filters, outbox monitor.
 
-**Dipendenze.** M5, M6.
+**Dependencies.** M5, M6.
 
-**Concetti Java e Spring.** Autorizzazione sui metodi per ruolo; esecuzione asincrona con `TaskExecutor` e lo schema `202 Accepted` con risorsa di stato durevole; lock consultivi per i lavori pianificati e ShedLock come alternativa da conoscere; indici per la ricerca per prefisso (`text_pattern_ops`).
+**Java and Spring concepts.** Method authorisation by role; asynchronous execution with `TaskExecutor` and the `202 Accepted` pattern with a durable status resource; advisory locks for scheduled jobs and ShedLock as an alternative worth knowing; indexes for prefix search (`text_pattern_ops`).
 
-**Test.** RC-06, RC-07, RC-19; criteri di US-11, US-12, US-13, US-15; matrice dei ruoli completa; ogni `Location` restituita risponde `200` all'attore che ha creato la risorsa; arresto del processo dopo il `202` e durante un lavoro; ogni azione operativa compare nell'audit.
+**Tests.** RC-06, RC-07, RC-19; criteria of US-11, US-12, US-13, US-15; complete role matrix; every `Location` returned answers `200` to the actor who created the resource; process stop after the `202` and during a job; every operational action appears in the audit.
 
-**Criteri di completamento.** Matrice dei ruoli completa e verde; nessun endpoint `/ops` che modifica lo stato senza voce di audit.
+**Completion criteria.** Complete and green role matrix; no `/ops` endpoint that changes state without an audit entry.
 
-**Rischi.** L'interfaccia operativa si allarga. Contromisura: solo le schermate del livello 1; le altre restano nel livello 2.
+**Risks.** The operations interface grows. Countermeasure: only the level 1 screens; the others stay in level 2.
 
-### M8 — Analytics e simulatore
+### M8 — Analytics and simulator
 
-**Obiettivo.** Dare dati e valore alle funzioni di analisi.
+**Goal.** Give data and value to the analytics features.
 
-**Prerequisiti di progettazione.** DI-27 (ricostruzione e backfill, compresa la lettura del ledger da parte di analytics), DI-28 (storni nelle analisi), DI-29 (generatore di storico idempotente); DI-26 (avvisi di budget) per il livello 2.
+**Design prerequisites.** DI-27 (rebuild and backfill, including analytics reading the ledger), DI-28 (reversals in analytics), DI-29 (idempotent history generator); DI-26 (budget alerts) for level 2.
 
-**Funzionalità del livello 1.**
+**Level 1 features.**
 
-- Proiezione dei movimenti (migrazione `V8`): consumatore di `TransferPosted` per i conti cliente, con indicatore di giroconto (FR-AN-03) e semantica degli storni (DI-28).
-- Spese per categoria (FR-AN-01), in SQL nativo con il fuso `Europe/Rome`.
-- Ricostruzione della proiezione tramite lavoro durevole (FR-OP-05, DI-27, RC-22).
-- Simulatore (FR-SI-02): controparti `CP:*`; generatore di storico su più mesi tramite l'API interna del ledger, con seme fisso, solo su conti senza movimenti e in ordine cronologico (DI-29).
-- Frontend: pagina delle spese per categoria.
+- Projection of movements (migration `V8`): consumer of `TransferPosted` for customer accounts, with an own-account transfer flag (FR-AN-03) and reversal semantics (DI-28).
+- Spending by category (FR-AN-01), in native SQL with the `Europe/Rome` time zone.
+- Rebuild of the projection through a durable job (FR-OP-05, DI-27, RC-22).
+- Simulator (FR-SI-02): `CP:*` counterparties; history generator over several months through the ledger's internal API, with a fixed seed, only on accounts without movements and in chronological order (DI-29).
+- Front end: spending by category page.
 
-**Livello 2.** Andamento mensile (FR-AN-02); budget con lock ottimistico e unicità (FR-AN-04, RC-13, RC-14) e avvisi di soglia senza omissioni né duplicati (FR-AN-05, RC-17, DI-26).
+**Level 2.** Monthly trend (FR-AN-02); budgets with optimistic locking and uniqueness (FR-AN-04, RC-13, RC-14) and threshold alerts without omissions or duplicates (FR-AN-05, RC-17, DI-26).
 
-**Dipendenze.** M3, M6.
+**Dependencies.** M3, M6.
 
-**Concetti Java e Spring.** `JdbcClient` e SQL con funzioni finestra; `date_trunc` con fuso orario; `@Version` e la traduzione di `OptimisticLockException` in `409`; proiezioni di sola lettura e loro ricostruzione; `Clock` e `Random` con seme per dati riproducibili.
+**Java and Spring concepts.** `JdbcClient` and SQL with window functions; `date_trunc` with a time zone; `@Version` and the translation of `OptimisticLockException` into `409`; read-only projections and their rebuild; `Clock` and seeded `Random` for reproducible data.
 
-**Test.** FR-AN-03; criteri di US-08; confine di fuso orario (23:30 UTC del 31 ottobre appartiene a novembre); pagamento e storno nello stesso mese, in mesi diversi, su giroconto e su deposito; ricostruzione con riga mancante, errata ed estranea ed eventi pendenti; generatore eseguito due volte senza duplicati. Per il livello 2: criteri di US-09, RC-13, RC-14, RC-17.
+**Tests.** FR-AN-03; criteria of US-08; time zone boundary (23:30 UTC on 31 October belongs to November); payment and reversal in the same month, in different months, on an own-account transfer and on a deposit; rebuild with a missing, wrong and extraneous row and pending events; generator run twice without duplicates. For level 2: criteria of US-09, RC-13, RC-14, RC-17.
 
-**Criteri di completamento.** Un utente demo ha sei mesi di storico plausibile; la pagina delle spese mostra dati reali; la ricostruzione produce la stessa proiezione dell'aggiornamento incrementale.
+**Completion criteria.** A demo user has six months of plausible history; the spending page shows real data; the rebuild produces the same projection as the incremental update.
 
-**Rischi.** Errori di fuso orario nelle aggregazioni; generatore lento perché passa dal percorso completo di registrazione (accettato: il caricatore di volume di M10 usa un percorso diverso).
+**Risks.** Time zone errors in the aggregations; generator slow because it goes through the full posting path (accepted: the M10 volume loader uses a different path).
 
-### M9 — Osservabilità
+### M9 — Observability
 
-**Obiettivo.** Capire che cosa fa il sistema senza leggere il codice.
+**Goal.** Understand what the system does without reading the code.
 
-**Prerequisiti di progettazione.** DI-23 (metriche del pool e dei limiti di concorrenza).
+**Design prerequisites.** DI-23 (metrics of the pool and of the concurrency limits).
 
-**Funzionalità.**
+**Features.**
 
-- Metriche della [sezione 12.2 dell'architettura](SOFTWARE_ARCHITECTURE.md#122-metriche) e del pool di connessioni.
-- Actuator su porta di gestione separata; gruppi di salute *liveness* e *readiness* (NFR-O3).
-- Prometheus e Grafana in Docker Compose, con dashboard versionate: una tecnica e una di business (NFR-O2).
-- Configurazione definitiva dei log JSON (NFR-O1) e dell'arresto ordinato (NFR-R3).
-- Ritardo dell'outbox osservabile (NFR-P4).
+- Metrics of [section 12.2 of the architecture](SOFTWARE_ARCHITECTURE.md#122-metrics) and of the connection pool.
+- Actuator on a separate management port; *liveness* and *readiness* health groups (NFR-O3).
+- Prometheus and Grafana in Docker Compose, with versioned dashboards: one technical and one business (NFR-O2).
+- Final configuration of JSON logs (NFR-O1) and graceful shutdown (NFR-R3).
+- Observable outbox delay (NFR-P4).
 
-**Dipendenze.** M7, M8.
+**Dependencies.** M7, M8.
 
-**Concetti Java e Spring.** Micrometer (`MeterRegistry`, `Counter`, `Timer`, `Gauge`, tag e cardinalità); Observation API; esposizione degli endpoint di Actuator; indicatori e gruppi di salute; modello *pull* di Prometheus.
+**Java and Spring concepts.** Micrometer (`MeterRegistry`, `Counter`, `Timer`, `Gauge`, tags and cardinality); Observation API; exposure of the Actuator endpoints; health indicators and groups; Prometheus's *pull* model.
 
-**Test.** Le metriche esistono e si incrementano; la *readiness* fallisce con database spento; le righe di log contengono identificativo di richiesta e utente.
+**Tests.** The metrics exist and are incremented; *readiness* fails with the database down; log lines contain the request and user identifiers.
 
-**Criteri di completamento.** Con il simulatore in esecuzione la dashboard mostra trasferimenti al secondo, durata al 95° percentile, attesa dei lock, uso del pool, ritardo dell'outbox ed esito della riconciliazione.
+**Completion criteria.** With the simulator running, the dashboard shows transfers per second, 95th percentile duration, lock wait, pool usage, outbox delay and reconciliation outcome.
 
-**Rischi.** Tag ad alta cardinalità: mai l'identificativo utente o del conto come tag.
+**Risks.** High-cardinality tags: never the user or account identifier as a tag.
 
-### M10 — Volume e carico
+### M10 — Volume and load
 
-**Obiettivo.** Sostituire le ipotesi sulle prestazioni con misure.
+**Goal.** Replace the assumptions about performance with measurements.
 
-**Prerequisiti di progettazione.** DI-23 (scenario di saturazione), DI-30 (estratto filtrato), DI-31 (caricamento massivo isolato).
+**Design prerequisites.** DI-23 (saturation scenario), DI-30 (filtered statement), DI-31 (isolated bulk loading).
 
-**Funzionalità.**
+**Features.**
 
-- Caricatore di volume (FR-SI-03) su un database dedicato e marcato come tale (DI-31): almeno 5 milioni di registrazioni coerenti, seguite da riconciliazione e controllo dei totali.
-- Piani di esecuzione (`EXPLAIN (ANALYZE, BUFFERS)`) per l'estratto a profondità diverse, anche con filtri rari, intervalli vuoti e distribuzioni sbilanciate (NFR-P1, DI-30), e per le query di analytics (NFR-P2).
-- Scenari k6:
-  - letture prevalenti;
-  - bonifici distribuiti su molti conti;
-  - bonifici concentrati su un conto molto usato;
-  - retry con la stessa chiave;
-  - saturazione contemporanea di conto caldo, accessi e worker, misurando anche le richieste su conti indipendenti (DI-23).
-- Esperimenti su dimensione del pool, limiti di concorrenza e tempi massimi; costo del trigger differito.
-- Registrazione con Java Flight Recorder per cercare il *pinning* dei virtual threads.
-- Rapporto di misura `docs/PERFORMANCE_REPORT.md`: hardware, dataset, scenari, risultati, limiti, conclusioni.
-- Decisione sui punti aperti della [sezione 14 del modello di dominio](DOMAIN_MODEL.md#14-punti-da-decidere-con-le-misure-o-durante-limplementazione), con aggiornamento degli ADR.
+- Volume loader (FR-SI-03) on a dedicated database marked as such (DI-31): at least 5 million consistent entries, followed by a reconciliation and a check of the totals.
+- Execution plans (`EXPLAIN (ANALYZE, BUFFERS)`) for the statement at different depths, also with rare filters, empty ranges and skewed distributions (NFR-P1, DI-30), and for the analytics queries (NFR-P2).
+- k6 scenarios:
+  - mostly reads;
+  - transfers spread over many accounts;
+  - transfers concentrated on a heavily used account;
+  - retries with the same key;
+  - simultaneous saturation of hot account, logins and worker, also measuring the requests on independent accounts (DI-23).
+- Experiments on pool size, concurrency limits and maximum times; cost of the deferred trigger.
+- Recording with Java Flight Recorder to look for virtual thread *pinning*.
+- Measurement report `docs/PERFORMANCE_REPORT.md`: hardware, dataset, scenarios, results, limits, conclusions.
+- Decision on the open points of [section 14 of the domain model](DOMAIN_MODEL.md#14-points-to-decide-with-measurements-or-during-implementation), with an update of the ADRs.
 
-**Dipendenze.** M9.
+**Dependencies.** M9.
 
-**Concetti Java e Spring.** Inserimenti a gruppi JDBC e `COPY` tramite il driver PostgreSQL; statistiche delle tabelle e autovacuum; lettura dei piani di esecuzione; dimensionamento di HikariCP; Java Flight Recorder e JDK Mission Control; percentili di latenza e *coordinated omission* (perché si usano gli esecutori a frequenza di arrivo di k6).
+**Java and Spring concepts.** JDBC batch inserts and `COPY` through the PostgreSQL driver; table statistics and autovacuum; reading execution plans; HikariCP sizing; Java Flight Recorder and JDK Mission Control; latency percentiles and *coordinated omission* (why k6's arrival-rate executors are used).
 
-**Test.** Riconciliazione `PASSED` e totali attesi dopo il caricamento e dopo ogni scenario di carico; il caricatore rifiuta di partire su un database non marcato.
+**Tests.** Reconciliation `PASSED` and expected totals after the load and after every load scenario; the loader refuses to start on a database that is not marked.
 
-**Criteri di completamento.** Il rapporto contiene solo numeri misurati, ciascuno con il suo ambiente; la soglia di NFR-P3 è confermata o rivista con una motivazione scritta.
+**Completion criteria.** The report contains only measured numbers, each with its environment; the NFR-P3 threshold is confirmed or revised with a written reason.
 
-**Rischi.** Docker Desktop su Windows limita le risorse e altera i risultati (va dichiarato nel rapporto); caricamento lento; tentazione di ottimizzare oltre il necessario.
+**Risks.** Docker Desktop on Windows limits resources and alters the results (to be stated in the report); slow loading; the temptation to optimise beyond what is needed.
 
-### M11 — Rifinitura
+### M11 — Polish
 
-**Obiettivo.** Chiudere la v1.
+**Goal.** Close v1.
 
-**Funzionalità del livello 1.**
+**Level 1 features.**
 
-- Test end-to-end con Playwright: accesso, bonifico, verifica nell'estratto.
-- Lista di controllo dell'accessibilità (NFR-U1).
-- README completo: avvio, demo, mappa dei documenti. ADR e registro delle questioni allo stato finale.
+- End-to-end tests with Playwright: login, transfer, check in the statement.
+- Accessibility checklist (NFR-U1).
+- Complete README: startup, demo, map of the documents. ADRs and issue register in their final state.
 
-**Livello 2.** Due istanze dell'applicazione dietro nginx, con le stesse chiavi: la suite funzionale passa contro due istanze (NFR-SC1); outbox e lavori pianificati senza doppie elaborazioni (NFR-SC2).
+**Level 2.** Two instances of the application behind nginx, with the same keys: the functional suite passes against two instances (NFR-SC1); outbox and scheduled jobs without double processing (NFR-SC2).
 
-**Dipendenze.** M10.
+**Dependencies.** M10.
 
-**Criteri di completamento.** Tutti i requisiti del livello 1 implementati; ogni requisito non implementato è segnato come "rinviato" con motivazione; CI verde; tag `v1.0.0`.
+**Completion criteria.** Every level 1 requirement implemented; every requirement not implemented is marked as "postponed" with a reason; CI green; tag `v1.0.0`.
 
-## 4. La demo del nucleo
+## 4. The core demo
 
-### 4.1 Criteri di accettazione
+### 4.1 Acceptance criteria
 
-La demo è superata quando **tutti** i punti seguenti sono veri.
+The demo is passed when **all** the following points are true.
 
-1. Da un clone pulito, seguendo il README: `docker compose up -d db`, backend con il profilo `demo`, frontend con `npm run dev`.
-2. `./mvnw verify` è verde in locale, compresi i test dei vincoli del database, i test di concorrenza di M1–M4 e la riconciliazione.
-3. Il seed, eseguito due volte, produce gli stessi utenti, gli stessi conti e gli stessi saldi.
-4. Dall'interfaccia: accesso come cliente demo, elenco dei conti, bonifico, nuovo saldo e movimento nell'estratto.
-5. La stessa richiesta inviata due volte con la stessa chiave (con `curl`) produce due corpi con la stessa impronta SHA-256, il secondo con `Idempotent-Replayed: true`, e un solo movimento.
-6. Un bonifico superiore al saldo produce un errore comprensibile e nessun saldo cambia.
-7. La richiesta del conto di un altro utente restituisce `404`.
-8. Con il backend fermato durante l'invio di un bonifico, l'interfaccia mostra "verifica non disponibile". Dopo il riavvio la verifica passa da "verifica in corso" a "non eseguito" dopo 60 secondi; nessun bonifico viene inviato senza nuova conferma. Il caso "eseguito ma risposta persa" è coperto dal test automatico di M3.
-9. Nel `localStorage` del browser c'è solo il record minimo (`key`, `operation`, `createdAt`).
-10. Nel profilo `demo` la riconciliazione viene eseguita all'avvio e il suo esito, `PASSED`, compare nel log.
+1. From a clean clone, following the README: `docker compose up -d db`, backend with the `demo` profile, front end with `npm run dev`.
+2. `./mvnw verify` is green locally, including the database constraint tests, the M1–M4 concurrency tests and the reconciliation.
+3. The seed, run twice, produces the same users, the same accounts and the same balances.
+4. From the interface: login as a demo customer, list of accounts, transfer, new balance and movement in the statement.
+5. The same request sent twice with the same key (with `curl`) produces two bodies with the same SHA-256 fingerprint, the second with `Idempotent-Replayed: true`, and a single movement.
+6. A transfer above the balance produces an understandable error and no balance changes.
+7. The request for another user's account returns `404`.
+8. With the backend stopped while a transfer is being sent, the interface shows "check unavailable". After the restart the check goes from "check in progress" to "not executed" after 60 seconds; no transfer is sent without a new confirmation. The "executed but response lost" case is covered by the M3 automated test.
+9. The browser's `localStorage` contains only the minimal record (`key`, `operation`, `createdAt`).
+10. In the `demo` profile the reconciliation runs at startup and its outcome, `PASSED`, appears in the log.
 
-### 4.2 Copione
+### 4.2 Script
 
-1. Avvio secondo il README.
-2. Accesso come cliente demo: due conti con saldo.
-3. Bonifico di 30,00 € verso l'altro cliente demo; nuovo saldo e movimento.
-4. Replay con `curl` e confronto delle impronte.
-5. Bonifico oltre il saldo.
-6. Richiesta del conto altrui.
-7. Bonifico con il backend fermo, riavvio, verifica dell'esito.
-8. Esecuzione di `./mvnw verify` e lettura dei test di concorrenza e della riconciliazione.
+1. Startup according to the README.
+2. Login as a demo customer: two accounts with a balance.
+3. Transfer of €30.00 to the other demo customer; new balance and movement.
+4. Replay with `curl` and comparison of the fingerprints.
+5. Transfer above the balance.
+6. Request for another user's account.
+7. Transfer with the backend stopped, restart, outcome check.
+8. Run `./mvnw verify` and read the concurrency and reconciliation tests.
 
-### 4.3 Fuori dalla demo
+### 4.3 Outside the demo
 
-Verifica del beneficiario nell'interfaccia, nginx e limiti di frequenza, immagini Docker, controllo del contratto OpenAPI in CI, rilevamento del riuso dei refresh token, blocco per tentativi falliti. Arrivano tutti in M5.
+Payee check in the interface, nginx and rate limits, Docker images, OpenAPI contract check in CI, refresh token reuse detection, lockout after failed attempts. They all arrive in M5.
 
-### 4.4 Se la demo è in ritardo
+### 4.4 If the demo is late
 
-Si applicano i punti di controllo della sezione 2.2. **Non si sacrificano** test di concorrenza, vincoli del database, idempotenza con risposta salvata, controllo di proprietà, autenticazione. Se serve, si semplifica l'interfaccia (caricamento con pulsante, schermate essenziali) oppure la demo slitta.
+The checkpoints of section 2.2 apply. **Not sacrificed:** concurrency tests, database constraints, idempotency with saved response, ownership checks, authentication. If needed, the interface is simplified (loading with a button, essential screens) or the demo slips.
 
-## 5. Rischi trasversali
+## 5. Cross-cutting risks
 
-| Rischio | Probabilità | Impatto | Contromisura |
+| Risk | Probability | Impact | Countermeasure |
 |---|---|---|---|
-| Lo scope supera il tempo. | Alta | Alto | Livelli 1 e 2, ordine di rinuncia (sezione 6), punti di controllo (sezione 2.2), revisione del perimetro dopo la demo. |
-| Librerie non allineate a Spring Boot 4.1. | Media | Medio | Verifica in M0, ripieghi già definiti. |
-| Testcontainers e Docker Desktop su Windows. | Media | Alto | Verifica nella prima ora di M0; la suite gira anche in CI su Linux. |
-| Test di concorrenza instabili. | Media | Alto | Interleaving forzati con lock tenuti dal test; asserzioni sullo stato finale. |
-| Comportamenti inattesi di Hibernate (ordine degli inserimenti, stato non ricaricato dopo un lock). | Media | Medio | SQL visibile nei log di sviluppo; test dedicati; proiezioni prima del lock. |
-| Il codice cresce più in fretta della comprensione. | Media | Alto | Analisi ed esperimenti obbligatori a fine milestone (sezione 1.1). |
-| Risultati di carico falsati dall'ambiente. | Alta | Basso | Ambiente dichiarato nel rapporto; confronti solo nello stesso ambiente. |
+| The scope exceeds the time. | High | High | Levels 1 and 2, order of renunciation (section 6), checkpoints (section 2.2), review of the scope after the demo. |
+| Libraries not aligned with Spring Boot 4.1. | Medium | Medium | Check in M0, fallbacks already defined. |
+| Testcontainers and Docker Desktop on Windows. | Medium | High | Check in the first hour of M0; the suite also runs in CI on Linux. |
+| Unstable concurrency tests. | Medium | High | Forced interleavings with locks held by the test; assertions on the final state. |
+| Unexpected Hibernate behaviour (order of inserts, state not reloaded after a lock). | Medium | Medium | SQL visible in the development logs; dedicated tests; projections before the lock. |
+| The code grows faster than understanding. | Medium | High | Analysis and experiments mandatory at the end of each milestone (section 1.1). |
+| Load results distorted by the environment. | High | Low | Environment stated in the report; comparisons only within the same environment. |
 
-## 6. Livello 2 e ordine di rinuncia
+## 6. Level 2 and order of renunciation
 
-**Priorità del livello 2**, nell'ordine in cui si realizza se c'è tempo:
+**Level 2 priorities**, in the order in which they are built if there is time:
 
-1. Esecuzione con due istanze (M11).
-2. Andamento mensile (FR-AN-02, M8).
-3. Interfaccia operativa completa (M7).
-4. Budget e avvisi (FR-AN-04, FR-AN-05, M8).
+1. Running with two instances (M11).
+2. Monthly trend (FR-AN-02, M8).
+3. Complete operations interface (M7).
+4. Budgets and alerts (FR-AN-04, FR-AN-05, M8).
 
-**Ordine di rinuncia**, coerente con i [requisiti](PRODUCT_REQUIREMENTS.md#92-release-v1): si rinuncia prima all'ultima voce del livello 2 e si risale; se non basta, il caricatore di volume di M10 scende da 5 a 1 milione di registrazioni. Il nucleo contabile, l'idempotenza, la sicurezza e l'audit non si riducono. Un requisito rinviato si segna come "rinviato" con motivazione, mai come "soddisfatto".
+**Order of renunciation**, consistent with the [requirements](PRODUCT_REQUIREMENTS.md#92-release-v1): the last item of level 2 is dropped first, then the one above; if that is not enough, the M10 volume loader goes down from 5 to 1 million entries. The accounting core, idempotency, security and audit are not reduced. A postponed requirement is marked as "postponed" with a reason, never as "satisfied".

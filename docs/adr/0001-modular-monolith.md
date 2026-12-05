@@ -1,76 +1,76 @@
-# ADR-0001 — Modular monolith con confini verificati
+# ADR-0001 — Modular monolith with verified boundaries
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Transactional Banking Simulator ha sette aree funzionali: identità, conti e ledger, analytics, notifiche, audit, operatività, simulazione. Devono restare separate per essere comprensibili e manutenibili.
+Transactional Banking Simulator has seven functional areas: identity, accounts and ledger, analytics, notifications, audit, operations, simulation. They must stay separate to remain understandable and maintainable.
 
-L'operazione centrale, il trasferimento, deve però aggiornare in modo atomico saldi, registrazioni contabili, chiave di idempotenza, audit ed eventi. Il progetto ha un solo sviluppatore, tempo limitato e una sola macchina.
+The central operation, the transfer, must however update balances, ledger entries, the idempotency key, audit and events atomically. The project has a single developer, limited time and a single machine.
 
-## Decisione
+## Decision
 
-Un'unica applicazione Spring Boot con un unico database, divisa in moduli.
+A single Spring Boot application with a single database, divided into modules.
 
-- Un package di primo livello per modulo sotto `io.github.gurmilansdev.bankingsim`. L'API pubblica sta nel package radice del modulo; l'implementazione nei sotto-package.
-- Un sotto-package può essere usato da altri moduli solo se è dichiarato **interfaccia con nome** di Spring Modulith (`@NamedInterface` nel suo `package-info.java`). È il caso dei sotto-package di `platform` (`directory`, `idempotency`, `outbox`, `web`, `security`, `time`). Senza questa dichiarazione Spring Modulith considera interno ogni sotto-package.
-- Uno schema PostgreSQL per modulo. Solo il modulo proprietario legge e scrive le sue tabelle.
-- **Nessuna chiave esterna tra schemi.** I riferimenti a dati di un altro modulo sono identificativi senza vincolo. Così la migrazione di un modulo non tocca mai le tabelle di un altro e gli schemi si possono creare in qualunque ordine.
-- Dipendenze tra moduli senza cicli. Le reazioni ai fatti di un altro modulo passano dagli eventi dell'outbox ([ADR-0007](0007-transactional-outbox.md)).
-- Confini verificati da un test eseguito in CI, con Spring Modulith.
+- One top-level package per module under `io.github.gurmilansdev.bankingsim`. The public API sits in the module's root package; the implementation in the sub-packages.
+- A sub-package can be used by other modules only if it is declared a Spring Modulith **named interface** (`@NamedInterface` in its `package-info.java`). This is the case for the sub-packages of `platform` (`directory`, `idempotency`, `outbox`, `web`, `security`, `time`). Without this declaration Spring Modulith treats every sub-package as internal.
+- One PostgreSQL schema per module. Only the owning module reads and writes its tables.
+- **No foreign keys between schemas.** References to another module's data are identifiers without a constraint. This way the migration of one module never touches the tables of another, and the schemas can be created in any order.
+- Dependencies between modules without cycles. Reactions to another module's facts go through the outbox events ([ADR-0007](0007-transactional-outbox.md)).
+- Boundaries verified by a test run in CI, with Spring Modulith.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Vantaggi | Motivo dello scarto |
+| Alternative | Advantages | Reason for rejection |
 |---|---|---|
-| Microservizi | Rilascio e scalabilità indipendenti; confini imposti dalla rete. | Il trasferimento diventerebbe una transazione distribuita, con saga, compensazioni e stati intermedi visibili. Il tempo andrebbe in infrastruttura invece che in Java e Spring. Nessun requisito chiede scalabilità indipendente. |
-| Monolite a layer globali (`controller`, `service`, `repository`) | Il più semplice da avviare. | Nessun confine tra aree funzionali: l'accoppiamento cresce senza che nessuno se ne accorga. |
-| Maven multi-module | Confini imposti dal compilatore. | Più configurazione di build e refactoring più lenti nella fase iniziale. Resta l'evoluzione naturale se il test non bastasse. |
-| Architettura esagonale completa per modulo | Dominio indipendente dal framework. | Raddoppia le classi (modello di dominio, modello di persistenza, mapper) per proteggersi da un cambio di tecnologia non previsto. Vedi [ADR-0010](0010-jpa-hibernate-e-flyway.md). |
-| `platform` come modulo aperto | Nessuna dichiarazione da mantenere. | Rende pubblico ogni dettaglio interno di `platform`, perdendo l'incapsulamento. |
-| Chiavi esterne verso `identity.app_user` | Integrità referenziale anche tra moduli. | La migrazione di `identity` dovrebbe modificare tabelle di altri moduli, e l'ordine delle milestone dipenderebbe da un dettaglio di schema. Gli utenti non vengono mai cancellati, quindi il beneficio è minimo. |
+| Microservices | Independent release and scaling; boundaries enforced by the network. | The transfer would become a distributed transaction, with sagas, compensations and visible intermediate states. The time would go into infrastructure instead of Java and Spring. No requirement asks for independent scaling. |
+| Monolith with global layers (`controller`, `service`, `repository`) | The simplest to start. | No boundary between functional areas: coupling grows without anyone noticing. |
+| Maven multi-module | Boundaries enforced by the compiler. | More build configuration and slower refactoring in the early phase. It remains the natural evolution if the test were not enough. |
+| Full hexagonal architecture per module | Domain independent of the framework. | Doubles the classes (domain model, persistence model, mapper) to protect against an unplanned change of technology. See [ADR-0010](0010-jpa-hibernate-e-flyway.md). |
+| `platform` as an open module | No declarations to maintain. | Makes every internal detail of `platform` public, losing encapsulation. |
+| Foreign keys to `identity.app_user` | Referential integrity across modules too. | The migration of `identity` would have to modify other modules' tables, and the order of the milestones would depend on a schema detail. Users are never deleted, so the benefit is minimal. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Un trasferimento è una transazione ACID locale.
-- Un solo processo da avviare, osservare e testare.
-- I confini restano espliciti. Un modulo potrà diventare un servizio separato, se le misure lo giustificheranno, perché comunica già tramite API ed eventi e non ha vincoli di schema verso altri moduli.
+- A transfer is a local ACID transaction.
+- A single process to start, observe and test.
+- The boundaries stay explicit. A module could become a separate service, if measurements justified it, because it already communicates through APIs and events and has no schema constraints towards other modules.
 
 **Negative**
 
-- I confini sono garantiti da un test, non dal compilatore: un import sbagliato compila e fallisce solo nella verifica.
-- Rilascio e scalabilità riguardano l'intera applicazione.
-- Un guasto grave in un modulo, come l'esaurimento del pool di connessioni, colpisce tutti gli altri.
-- Un riferimento tra moduli non è protetto da un vincolo: un identificativo sbagliato verrebbe accettato. Il rischio è contenuto perché il riferimento viene dall'utente autenticato o da un evento.
+- The boundaries are guaranteed by a test, not by the compiler: a wrong import compiles and fails only in the verification.
+- Release and scaling concern the whole application.
+- A serious failure in one module, such as exhausting the connection pool, hits all the others.
+- A reference between modules is not protected by a constraint: a wrong identifier would be accepted. The risk is limited because the reference comes from the authenticated user or from an event.
 
-## Verifica
+## Verification
 
-- Test `ApplicationModules.of(BankingSimulatorApplication.class).verify()` in CI: fallisce per cicli tra moduli e per accessi a package interni di un altro modulo.
-- Test su `pg_constraint`: nessuna chiave esterna punta a una tabella di un altro schema.
-- Revisione: nessuna query SQL nativa nomina tabelle di uno schema che non appartiene al modulo.
+- Test `ApplicationModules.of(BankingSimulatorApplication.class).verify()` in CI: it fails on cycles between modules and on access to another module's internal packages.
+- Test on `pg_constraint`: no foreign key points to a table in another schema.
+- Review: no native SQL query names tables of a schema that does not belong to the module.
 
-## Note di implementazione
+## Implementation notes
 
-**M0, incremento 4.**
+**M0, increment 4.**
 
-- **Versione, nessun ripiego.** Spring Modulith 2.1.2. Non è gestito dal BOM di Spring Boot, ma il suo build dichiara Spring Boot 4.1.2: è compilato proprio contro la versione in uso. ArchUnit diretto non serve. La versione va aggiornata insieme a Spring Boot (Boot 4.2 va con Modulith 2.2).
-- **Solo due artefatti.** `spring-modulith-api`, cioè le annotazioni dei `package-info.java`, senza comportamento a runtime; `spring-modulith-core` nei soli test. Nessuno starter: niente registro eventi (l'outbox è del progetto, [ADR-0007](0007-transactional-outbox.md)), niente supporto a runtime, niente `moments`. I confini sono quindi verificati staticamente dai test, non imposti mentre l'applicazione gira.
-- **Dichiarazioni.** Ogni modulo dichiara `@ApplicationModule` con `allowedDependencies` esplicite, tradotte dal grafo dell'[architettura §5.2](../SOFTWARE_ARCHITECTURE.md#52-dipendenze-ammesse). Nessun modulo è aperto.
-- **Interfacce con nome di `platform`.** Oggi sono `web`, `security` e `time`. `idempotency` (M3) e `outbox` (M6) si dichiarano insieme al primo tipo che espongono. Gli altri moduli le usano dichiarando `"platform :: *"`, che consente tutti e soli i package marcati con `@NamedInterface`: non il package radice di `platform`, che non contiene API, né i suoi sotto-package interni. Una nuova interfaccia con nome amplia la superficie pubblica di `platform` per tutti i moduli, quindi richiede una revisione architetturale.
-- **Classi di test fuori dal modello.** `ApplicationModules.of(BankingSimulatorApplication.class)` analizza solo le classi di produzione, quindi `io.github.gurmilansdev.bankingsim.support` non diventa un modulo. Verificato con un controesempio: includendo le classi di test, `support` compare come modulo.
-- **Il limite dei moduli vuoti.** In M0 i moduli contengono solo `package-info.java`, quindi `verify()` non ha codice da controllare. Spring Modulith, inoltre, risolve `allowedDependencies` solo quando giudica una dipendenza reale: un nome di modulo sbagliato passerebbe. `ModularityTest` verifica per questo anche le dichiarazioni: moduli, interfacce con nome, dipendenze consentite esistenti e senza cicli. Ripete poi la verifica su una fixture (`io.github.gurmilansdev.bankingsim.support.modularity`) che viola le regole di proposito: uso di un tipo interno, dipendenza non dichiarata, ciclo.
-- **Prova che il controllo funziona.** Con dipendenze vietate temporanee nel codice di produzione (`ledger` verso un interno di `platform` e verso `identity`), `verify()` le ha segnalate entrambe. Con un nome sbagliato in `allowedDependencies`, `verify()` è rimasto verde e ha fallito il test sulle dichiarazioni. Con un ciclo tra le dipendenze dichiarate, il test lo ha trovato. Tutte le modifiche sono state rimosse.
+- **Version, no fallback.** Spring Modulith 2.1.2. It is not managed by the Spring Boot BOM, but its build declares Spring Boot 4.1.2: it is compiled against exactly the version in use. ArchUnit directly is not needed. The version must be updated together with Spring Boot (Boot 4.2 goes with Modulith 2.2).
+- **Only two artifacts.** `spring-modulith-api`, that is the annotations of the `package-info.java` files, with no runtime behaviour; `spring-modulith-core` in the tests only. No starter: no event registry (the outbox belongs to the project, [ADR-0007](0007-transactional-outbox.md)), no runtime support, no `moments`. The boundaries are therefore verified statically by the tests, not enforced while the application runs.
+- **Declarations.** Every module declares `@ApplicationModule` with explicit `allowedDependencies`, translated from the graph in [architecture §5.2](../SOFTWARE_ARCHITECTURE.md#52-allowed-dependencies). No module is open.
+- **Named interfaces of `platform`.** Today they are `web`, `security` and `time`. `idempotency` (M3) and `outbox` (M6) are declared together with the first type they expose. The other modules use them by declaring `"platform :: *"`, which allows all and only the packages marked with `@NamedInterface`: not the root package of `platform`, which contains no API, nor its internal sub-packages. A new named interface widens the public surface of `platform` for every module, so it requires an architectural review.
+- **Test classes outside the model.** `ApplicationModules.of(BankingSimulatorApplication.class)` analyses only the production classes, so `io.github.gurmilansdev.bankingsim.support` does not become a module. Verified with a counterexample: when the test classes are included, `support` appears as a module.
+- **The limit of empty modules.** In M0 the modules contain only `package-info.java`, so `verify()` has no code to check. Spring Modulith, moreover, resolves `allowedDependencies` only when it judges a real dependency: a wrong module name would pass. For this reason `ModularityTest` also verifies the declarations: modules, named interfaces, allowed dependencies that exist and have no cycles. It then repeats the verification on a fixture (`io.github.gurmilansdev.bankingsim.support.modularity`) that breaks the rules on purpose: use of an internal type, an undeclared dependency, a cycle.
+- **Proof that the check works.** With temporary forbidden dependencies in the production code (`ledger` towards an internal of `platform` and towards `identity`), `verify()` reported both. With a wrong name in `allowedDependencies`, `verify()` stayed green and the test on the declarations failed. With a cycle among the declared dependencies, the test found it. All the changes were removed.
 
 **M5, DI-33.**
 
-- **Nuova interfaccia con nome `directory`,** dopo la revisione architetturale richiesta per ogni nuova interfaccia (approvata in M5). Contiene solo `AccountHolders`: da identificativi di utente a nomi da mostrare, interi per chi chiama e mascherati per gli altri. È un'inversione di dipendenza: `platform` dichiara la porta, `identity` la implementa (`AccountHoldersService`), `ledger.web` la usa. Il grafo non cambia: `ledger` e `identity` dipendevano già da `platform :: *`, e nessuna freccia `ledger → identity` è stata aggiunta (`ModularityTest`: le interfacce di `platform` sono ora `directory`, `idempotency`, `security`, `time`, `web`, e `verify()` è verde).
-- **Alternativa scartata per ora:** proiezione dei nomi mascherati nello schema `ledger`, alimentata da eventi di `identity`. Richiederebbe l'outbox (M6), un contratto degli eventi in un modulo neutro (DI-22) e porterebbe un dato personale nello schema bancario.
+- **New named interface `directory`,** after the architectural review required for every new interface (approved in M5). It contains only `AccountHolders`: from user identifiers to display names, in full for the caller and masked for everyone else. It is a dependency inversion: `platform` declares the port, `identity` implements it (`AccountHoldersService`), `ledger.web` uses it. The graph does not change: `ledger` and `identity` already depended on `platform :: *`, and no `ledger → identity` arrow was added (`ModularityTest`: the interfaces of `platform` are now `directory`, `idempotency`, `security`, `time`, `web`, and `verify()` is green).
+- **Alternative rejected for now:** a projection of the masked names in the `ledger` schema, fed by `identity` events. It would require the outbox (M6), a contract for the events in a neutral module (DI-22), and would bring personal data into the banking schema.
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Aggiunte le interfacce con nome per i sotto-package di `platform` (DI-07) ed eliminate le chiavi esterne tra schemi, prima ammesse verso `identity.app_user` (DI-06). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
-- **M5** — Aggiunta l'interfaccia con nome `platform.directory` per i nomi degli intestatari (DI-33).
+- **Phase 0** — Added the named interfaces for the sub-packages of `platform` (DI-07) and removed the foreign keys between schemas, previously allowed towards `identity.app_user` (DI-06). See the [design issue register](../DESIGN_ISSUES.md).
+- **M5** — Added the named interface `platform.directory` for the account holders' names (DI-33).

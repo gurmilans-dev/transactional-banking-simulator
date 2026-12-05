@@ -79,8 +79,6 @@ published password; `BANKINGSIM_DEMO_PASSWORD` replaces it.
   repositories declared by a dependency's parent POM answer `401` to it, which only produced warnings;
   artifacts still come from Maven Central.
 - After pulling new code, restart the backend: a process started earlier does not have the new routes.
-  A backend without the analytics answers `404 RESOURCE_NOT_FOUND` on `/api/v1/analytics/*`, and the
-  pages say "Analisi non disponibili su questo server".
 
 ## Conventions
 

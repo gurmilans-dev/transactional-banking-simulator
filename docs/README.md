@@ -1,19 +1,18 @@
 # Documentation
 
-The design of Transactional Banking Simulator was written before the code and kept up to date with it. The documents are
-in Italian, except the architecture overview and this index. Where a document and the code disagree,
-the code and its tests are the reference; known gaps are listed in the
-[README](../README.md#known-limitations).
+The design of Transactional Banking Simulator was written before the code and kept up to date with it.
+Where a document and the code disagree, the code and its tests are the reference; known gaps are
+listed in the [README](../README.md#known-limitations).
 
 ## Start here
 
-| Document | Language | Read it for |
-|---|---|---|
-| [Architecture overview](ARCHITECTURE_OVERVIEW.md) | English | The system in one page: modules, a transfer step by step, database rules, idempotency, sessions, outbox, observability |
-| [Performance report](PERFORMANCE_REPORT.md) | Italian | The M10 load tests: environment, method, every number measured, the problems found |
-| [Screenshots](GALLERY.md) | English | Every screen of the application and the Grafana dashboards |
-| [Development notes](DEVELOPMENT.md) | English | Profiles, ports, front-end structure, dashboards as code, conventions |
-| [Load tests](../infra/perf/README.md) | English | How to run the M10 scenarios again |
+| Document | Read it for |
+|---|---|
+| [Architecture overview](ARCHITECTURE_OVERVIEW.md) | The system in one page: modules, a transfer step by step, database rules, idempotency, sessions, outbox, observability |
+| [Performance report](PERFORMANCE_REPORT.md) | The M10 load tests: environment, method, every number measured, the problems found |
+| [Screenshots](GALLERY.md) | Every screen of the application and the Grafana dashboards |
+| [Development notes](DEVELOPMENT.md) | Profiles, ports, front-end structure, dashboards as code, conventions |
+| [Load tests](../infra/perf/README.md) | How to run the M10 scenarios again |
 
 ## Design documents
 

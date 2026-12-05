@@ -39,31 +39,26 @@ make financial software harder than a CRUD application:
 
 ## At a glance
 
-- **Double-entry ledger.** Every transfer is one debit and one credit entry that must sum to zero;
-  the database checks it again at commit.
-- **Transactional consistency.** The entries, the new balances, the idempotency record and the
-  outbox event of a transfer are written in one PostgreSQL transaction, or not at all.
-- **Deterministic locking.** Both accounts are locked in a fixed order, so crossed transfers queue up
-  instead of deadlocking.
-- **Idempotent transfers.** A retry with the same `Idempotency-Key` gets the first response back
-  instead of moving the money again.
-- **Concurrency handling.** Lock and statement timeouts end in a clean `503`, and the tests force the
-  dangerous interleavings instead of hoping for them.
-- **Account reconciliation.** A read-only check re-derives every balance from the entries and
-  verifies that each currency sums to zero.
-- **Automated testing.** Unit, integration (on real PostgreSQL), front-end and end-to-end suites,
+- **Double-entry ledger**, checked again by PostgreSQL at commit.
+- **One transaction per transfer**: entries, new balances, idempotency record and outbox event are
+  written together or not at all.
+- **Deterministic locking** in a fixed order, so crossed transfers queue up instead of deadlocking.
+- **Idempotent transfers** through an `Idempotency-Key`.
+- **Concurrency tests** that force the dangerous interleavings; lock and statement timeouts end in a
+  clean `503`.
+- **Reconciliation** that re-derives every balance from the entries.
+- **Automated tests** at four levels (unit, integration on real PostgreSQL, front end, end to end),
   with static analysis on every build.
-- **Observability.** Micrometer metrics, Prometheus, two Grafana dashboards generated from code, and
-  structured JSON logs with a request id.
-- **Security hardening.** Argon2id, short-lived tokens with rotating refresh tokens, least-privilege
-  database roles, security headers and a request size limit.
+- **Observability**: Micrometer, Prometheus, two Grafana dashboards generated from code, and JSON logs
+  with a request id.
+- **Security hardening**: Argon2id, short-lived tokens with rotating refresh tokens, least-privilege
+  database roles, security headers on API responses and a request size limit.
 
 The project was designed before it was coded: requirements, domain model, API specification,
 architecture, 14 architecture decision records (ADRs) and a register of open design issues. The work
 then followed a sequence of milestones (M0–M11), each with its own tests and acceptance criteria.
 
-The user interface is in Italian; the code, the commits and this README are in English, and the design
-documents are in Italian.
+The user interface is in Italian; the code, the commits and the documentation are in English.
 
 ## Screenshots
 
@@ -351,8 +346,6 @@ and <http://127.0.0.1:8091/actuator/prometheus>.
   `SERVER_PORT=8081 BANKINGSIM_MANAGEMENT_PORT=8092 BANKINGSIM_ALLOWED_ORIGIN=http://localhost:5181 infra/scripts/run-demo-backend.sh`
   and `BANKINGSIM_WEB_PORT=5181 BANKINGSIM_API_URL=http://localhost:8081 npm run dev`.
   Each backend needs its own management port.
-- **The analytics pages say "Analisi non disponibili su questo server".** The backend was started
-  before the analytics existed: restart it after pulling new code.
 - **Front-end tests fail from Git Bash on Windows** with
   "Cannot read properties of undefined (reading 'config')". The drive letter changes case and Vitest
   loads its runner twice: run them from PowerShell or `cmd`. CI runs on Linux.
@@ -390,7 +383,8 @@ dashboards as code.
 
 ## Performance engineering
 
-The load tests (milestone M10) ran in a separate Compose project with its own marked database, so the
+The load tests (milestone M10) were measured in November 2026 and have not been re-run after later
+changes. They ran in a separate Compose project with its own marked database, so the
 seed refuses to write to any other database. Every scenario ended with 12 accounting checks.
 
 **Environment.** These are observations from one environment, not a capacity claim:
@@ -411,8 +405,9 @@ seed refuses to write to any other database. Every scenario ended with 12 accoun
 
 - **A hot account starves independent requests (DI-23, open).** Transfers queued on one account's
   lock each hold a pooled connection. At 50 transfers/s to one account, transfers between unrelated
-  accounts reached a p95 of 1.6 s. During a burst, 64% of those unrelated transfers got `503`. A
-  bigger pool (20) made it worse. The fix, a concurrency limit on writes, is designed but not built.
+  accounts reached a p95 of 1.6 s. During a burst on the hot account, 169 of the 266 unrelated
+  transfers (64%) and 32 of the 266 unrelated reads (12%) got `503`. A bigger pool (20) made it
+  worse. The fix, a concurrency limit on writes, is designed but not built.
 - **A defect, fixed.** An exhausted connection pool answered `500` instead of `503` with
   `Retry-After`. It now answers `503`; the client retries with the same key.
 - **A rare statement filter costs 587 ms** on an account with 2 million entries (DI-30). A candidate
@@ -420,7 +415,7 @@ seed refuses to write to any other database. Every scenario ended with 12 accoun
 - **The analytics backfill re-reads the whole ledger at startup**: about 71 minutes at 5 million
   entries (DI-27, open).
 
-Full method, numbers and limits: [performance report](docs/PERFORMANCE_REPORT.md) (in Italian). The k6
+Full method, numbers and limits: [performance report](docs/PERFORMANCE_REPORT.md). The k6
 scenarios and how to run them again: [`infra/perf/`](infra/perf/README.md).
 
 ## Observability
@@ -491,13 +486,12 @@ Milestone status: M0–M4 complete; M5, M6, M8, M9 and M10 partial; M7 and M11 n
 
 ## Documentation
 
-The design documents are in Italian. The [documentation index](docs/README.md) describes each one in
-English.
+The [documentation index](docs/README.md) describes each document.
 
 | Document | Content |
 |---|---|
-| [Architecture overview](docs/ARCHITECTURE_OVERVIEW.md) (English) | Modules, a transfer step by step, database rules, idempotency, sessions, outbox |
-| [Development notes](docs/DEVELOPMENT.md) (English) | Profiles, ports, front-end structure, dashboards as code, conventions |
+| [Architecture overview](docs/ARCHITECTURE_OVERVIEW.md) | Modules, a transfer step by step, database rules, idempotency, sessions, outbox |
+| [Development notes](docs/DEVELOPMENT.md) | Profiles, ports, front-end structure, dashboards as code, conventions |
 | [Product requirements](docs/PRODUCT_REQUIREMENTS.md) | What the system does and does not do |
 | [Software architecture](docs/SOFTWARE_ARCHITECTURE.md) | Modules, persistence, security, concurrency, observability |
 | [Domain model](docs/DOMAIN_MODEL.md) | Entities, invariants, database schema, race conditions |

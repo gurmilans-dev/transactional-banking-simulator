@@ -1,54 +1,54 @@
-# ADR-0002 — PostgreSQL come unico archivio dati
+# ADR-0002 — PostgreSQL as the only data store
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
+- **Status:** Accepted
+- **Date:** November 2026
 
-## Contesto
+## Context
 
-Il sistema ha bisogno di:
+The system needs:
 
-- transazioni ACID;
-- lock di riga con tempi di attesa controllabili;
-- vincoli dichiarativi (`CHECK`, unicità, chiavi esterne);
-- una coda affidabile per l'elaborazione asincrona;
-- un archivio per chiavi di idempotenza, refresh token e lock dei lavori pianificati;
-- campi semi-strutturati (payload degli eventi, dettagli dell'audit).
+- ACID transactions;
+- row locks with controllable wait times;
+- declarative constraints (`CHECK`, uniqueness, foreign keys);
+- a reliable queue for asynchronous processing;
+- a store for idempotency keys, refresh tokens and scheduled-job locks;
+- semi-structured fields (event payloads, audit details).
 
-Tutto deve girare su una sola macchina e restare semplice da operare.
+Everything must run on a single machine and stay simple to operate.
 
-## Decisione
+## Decision
 
-PostgreSQL è l'unico archivio dati: dominio, outbox, idempotenza, audit, refresh token e lock dei lavori pianificati. Un solo database, con uno schema per modulo ([ADR-0001](0001-modular-monolith.md)) e due utenti: `bankingsim_owner` per le migrazioni e `bankingsim_app` per l'applicazione, con privilegi ridotti.
+PostgreSQL is the only data store: domain, outbox, idempotency, audit, refresh tokens and scheduled-job locks. A single database, with one schema per module ([ADR-0001](0001-modular-monolith.md)) and two users: `bankingsim_owner` for the migrations and `bankingsim_app` for the application, with reduced privileges.
 
-Si usa la major stabile più recente disponibile al momento di M0.
+The latest stable major version available at the time of M0 is used.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| SQL Server | Tecnicamente valido. È già noto, quindi insegna meno; l'immagine è più pesante; il modello di concorrenza predefinito usa lock in lettura, salvo attivare la snapshot isolation. |
-| MySQL | Valido, ma con supporto più limitato a vincoli `CHECK`, indici parziali e alcune forme di lock. |
-| Un database per modulo | Renderebbe distribuita la transazione del trasferimento. |
-| Redis accanto a PostgreSQL (cache, idempotenza, lock) | Un secondo archivio non transazionale con il primo: la chiave di idempotenza e l'effetto non potrebbero essere confermati insieme. |
-| Message broker accanto a PostgreSQL | Vedi [ADR-0007](0007-transactional-outbox.md). |
-| Database documentale (MongoDB) | Le transazioni su più documenti esistono, ma vincoli e lock di riga, centrali per un ledger, sono più naturali in un database relazionale. |
+| SQL Server | Technically valid. It is already familiar, so it teaches less; the image is heavier; the default concurrency model uses read locks unless snapshot isolation is enabled. |
+| MySQL | Valid, but with more limited support for `CHECK` constraints, partial indexes and some forms of locking. |
+| One database per module | Would make the transfer transaction distributed. |
+| Redis next to PostgreSQL (cache, idempotency, locks) | A second store, not transactional with the first: the idempotency key and the effect could not be committed together. |
+| Message broker next to PostgreSQL | See [ADR-0007](0007-transactional-outbox.md). |
+| Document database (MongoDB) | Multi-document transactions exist, but constraints and row locks, central to a ledger, are more natural in a relational database. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Un solo confine transazionale: outbox, idempotenza e audit sono atomici con i dati di business.
-- Un solo componente con stato da avviare, salvare e osservare.
-- Funzioni mature per i problemi del progetto: `SELECT … FOR UPDATE [SKIP LOCKED]`, `ON CONFLICT`, indici parziali, lock consultivi, `jsonb`.
+- A single transactional boundary: outbox, idempotency and audit are atomic with the business data.
+- A single stateful component to start, back up and observe.
+- Mature features for the project's problems: `SELECT … FOR UPDATE [SKIP LOCKED]`, `ON CONFLICT`, partial indexes, advisory locks, `jsonb`.
 
 **Negative**
 
-- Un solo punto di contesa e di guasto.
-- Una coda su database ha una capacità inferiore a un broker dedicato.
-- Il database scala soprattutto in verticale.
-- Si usano funzioni specifiche di PostgreSQL. Il legame è accettato: cambiare database non è un obiettivo.
+- A single point of contention and of failure.
+- A database-backed queue has a lower capacity than a dedicated broker.
+- The database scales mostly vertically.
+- PostgreSQL-specific features are used. The lock-in is accepted: changing database is not a goal.
 
-## Verifica
+## Verification
 
-- Tutti i test di integrazione girano su PostgreSQL reale ([ADR-0013](0013-test-con-postgresql-reale.md)).
-- Le misure di M10 mostrano dove il database si satura; il rapporto le documenta.
+- All integration tests run on real PostgreSQL ([ADR-0013](0013-test-con-postgresql-reale.md)).
+- The M10 measurements show where the database saturates; the report documents them.

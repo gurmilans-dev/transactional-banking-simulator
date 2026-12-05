@@ -1,70 +1,70 @@
-# ADR-0010 — JPA e Hibernate per il dominio, SQL nativo per le analisi, Flyway
+# ADR-0010 — JPA and Hibernate for the domain, native SQL for analytics, Flyway
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Il progetto ha due tipi di accesso ai dati:
+The project has two kinds of data access:
 
-- **transazionale:** caricare poche entità, applicare regole, salvarle, spesso sotto lock;
-- **analitico:** aggregazioni su molte righe, con raggruppamenti e funzioni finestra.
+- **transactional:** load a few entities, apply rules, save them, often under a lock;
+- **analytical:** aggregations over many rows, with grouping and window functions.
 
-Lo schema deve evolvere in modo controllato e revisionabile. JPA e Hibernate sono la tecnologia di persistenza più diffusa nei progetti Java aziendali, ed è tra le competenze che il progetto vuole costruire.
+The schema must evolve in a controlled, reviewable way. JPA and Hibernate are the most widespread persistence technology in enterprise Java projects, and among the skills the project wants to build.
 
-## Decisione
+## Decision
 
-- **Spring Data JPA e Hibernate** per il modello transazionale.
-- **SQL nativo** (`JdbcClient` o query native) per analisi, riconciliazione, inserimenti massivi e istruzioni specifiche di PostgreSQL (`ON CONFLICT`, `SKIP LOCKED`, lock consultivi).
-- **Le entità di dominio sono entità JPA.** Non esiste un modello di persistenza separato con mapper.
-- **Flyway** con script SQL scritti a mano. La generazione automatica dello schema da parte di Hibernate è disattivata in tutti i profili; all'avvio Hibernate verifica soltanto che lo schema corrisponda alle entità.
+- **Spring Data JPA and Hibernate** for the transactional model.
+- **Native SQL** (`JdbcClient` or native queries) for analytics, reconciliation, bulk inserts and PostgreSQL-specific statements (`ON CONFLICT`, `SKIP LOCKED`, advisory locks).
+- **The domain entities are JPA entities.** There is no separate persistence model with mappers.
+- **Flyway** with hand-written SQL scripts. Automatic schema generation by Hibernate is disabled in every profile; at startup Hibernate only validates that the schema matches the entities.
 
-Regole d'uso:
+Rules of use:
 
-- associazioni sempre `LAZY`, caricamento esplicito di ciò che serve;
-- letture per l'API tramite proiezioni (record), non entità;
+- associations always `LAZY`, explicit loading of what is needed;
+- reads for the API through projections (records), not entities;
 - `spring.jpa.open-in-view=false`;
-- le entità da modificare sotto lock si caricano con la query che acquisisce il lock, e **le letture che precedono il lock usano proiezioni**, mai le entità che verranno bloccate ([ADR-0005](0005-lock-pessimistico-ordinato.md));
-- le colonne che non devono cambiare dopo l'inserimento sono `updatable = false` nelle entità e protette dai **privilegi per colonna** nel database. Senza `updatable = false` Hibernate includerebbe nell'`UPDATE` anche le colonne non modificate, e il database rifiuterebbe l'istruzione;
-- i test contano le query dei casi d'uso principali.
+- the entities to modify under a lock are loaded with the query that acquires the lock, and **the reads before the lock use projections**, never the entities that will be locked ([ADR-0005](0005-lock-pessimistico-ordinato.md));
+- the columns that must not change after insertion are `updatable = false` in the entities and protected by **column privileges** in the database. Without `updatable = false` Hibernate would also include unchanged columns in the `UPDATE`, and the database would reject the statement;
+- the tests count the queries of the main use cases.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| jOOQ | SQL tipizzato eccellente, ideale per un ledger. Ma JPA è la competenza che il progetto vuole costruire. |
-| Spring Data JDBC | Più semplice di JPA: niente persistence context, niente caricamento pigro, aggregati salvati per intero. Alternativa seria; scartata per la stessa ragione di jOOQ. |
-| Solo JDBC | Massimo controllo, ma si rinuncia a capire persistence context e dirty checking. |
-| MyBatis | Mapping SQL esplicito; meno diffuso nei progetti Spring recenti. |
-| Modello di dominio separato dalla persistenza (esagonale) | Raddoppia le classi per proteggersi da un cambio di tecnologia non previsto. |
-| Liquibase | Equivalente nella sostanza; i changelog in XML o YAML aggiungono un'astrazione sopra l'SQL che qui non serve. |
-| Generazione automatica dello schema (`ddl-auto`) | Schema non revisionabile, migrazioni non riproducibili, vincoli spesso incompleti. |
-| `@DynamicUpdate` al posto di `updatable = false` | Aggiorna solo le colonne cambiate, ma lascia aperta la possibilità di cambiare per errore una colonna immutabile; `updatable = false` dichiara l'intenzione. |
+| jOOQ | Excellent typed SQL, ideal for a ledger. But JPA is the skill the project wants to build. |
+| Spring Data JDBC | Simpler than JPA: no persistence context, no lazy loading, aggregates saved whole. A serious alternative; rejected for the same reason as jOOQ. |
+| Plain JDBC | Maximum control, but gives up understanding the persistence context and dirty checking. |
+| MyBatis | Explicit SQL mapping; less common in recent Spring projects. |
+| Domain model separate from persistence (hexagonal) | Doubles the classes to protect against an unplanned change of technology. |
+| Liquibase | Equivalent in substance; changelogs in XML or YAML add an abstraction over SQL that is not needed here. |
+| Automatic schema generation (`ddl-auto`) | Schema not reviewable, migrations not reproducible, constraints often incomplete. |
+| `@DynamicUpdate` instead of `updatable = false` | Updates only the changed columns, but leaves open the possibility of changing an immutable column by mistake; `updatable = false` declares the intention. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Le regole di dominio vivono nelle entità; il dirty checking riduce il codice di salvataggio.
-- SQL esplicito dove l'ORM non aiuta.
-- Lo schema è codice revisionato: vincoli, indici, trigger e privilegi stanno negli script.
+- The domain rules live in the entities; dirty checking reduces the saving code.
+- Explicit SQL where the ORM does not help.
+- The schema is reviewed code: constraints, indexes, triggers and privileges live in the scripts.
 
 **Negative**
 
-- Il dominio porta annotazioni JPA e subisce alcune regole di Hibernate: costruttore senza argomenti, attenzione a `equals` e `hashCode`, campi non `final`.
-- Hibernate può emettere query inattese (N+1, caricamenti pigri, flush anticipati) se non osservato; la sua mappa di identità può restituire stato vecchio se un'entità viene caricata prima del lock.
-- Due stili di accesso ai dati convivono, con criteri d'uso da rispettare.
+- The domain carries JPA annotations and is subject to some Hibernate rules: a no-argument constructor, care with `equals` and `hashCode`, non-`final` fields.
+- Hibernate can emit unexpected queries (N+1, lazy loads, early flushes) if not watched; its identity map can return stale state if an entity is loaded before the lock.
+- Two styles of data access coexist, with criteria of use to respect.
 
-**Confronto con ciò che già conosci.** Il persistence context corrisponde al `DbContext` di EF Core; il dirty checking al change tracker; il `flush` a `SaveChanges`. La differenza principale: in Spring il persistence context è legato alla transazione corrente e al thread, non a un oggetto che si passa in giro.
+**Comparison with other platforms.** The persistence context corresponds to EF Core's `DbContext`; dirty checking to the change tracker; `flush` to `SaveChanges`. The main difference: in Spring the persistence context is bound to the current transaction and thread, not to an object passed around.
 
-## Verifica
+## Verification
 
-- Avvio con validazione dello schema: fallisce se entità e migrazioni divergono.
-- Database creato da zero dalle sole migrazioni in CI.
-- Test sui privilegi per colonna: modificare valuta, intestatario o numero di un conto fallisce.
-- Test con conteggio delle query sui casi d'uso principali.
+- Startup with schema validation: it fails if entities and migrations diverge.
+- Database created from scratch by the migrations alone in CI.
+- Tests on column privileges: changing an account's currency, holder or number fails.
+- Tests with query counts on the main use cases.
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — Aggiunte le regole su proiezioni prima del lock (DI-04) e su `updatable = false` con privilegi per colonna (DI-02). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+- **Phase 0** — Added the rules on projections before the lock (DI-04) and on `updatable = false` with column privileges (DI-02). See the [design issue register](../DESIGN_ISSUES.md).

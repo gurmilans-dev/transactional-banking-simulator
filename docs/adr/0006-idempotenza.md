@@ -1,104 +1,104 @@
-# ADR-0006 — Idempotenza con risposta salvata nella stessa transazione
+# ADR-0006 — Idempotency with the response saved in the same transaction
 
-- **Stato:** Accettata
-- **Data:** novembre 2026
-- **Revisione:** dopo la revisione indipendente della Fase 0 (vedi "Revisioni")
+- **Status:** Accepted
+- **Date:** November 2026
+- **Revision:** after the independent review of Phase 0 (see "Revisions")
 
-## Contesto
+## Context
 
-Una richiesta di bonifico può andare a buon fine sul server mentre la risposta si perde (timeout, rete instabile, pagina chiusa). Il client non sa se l'operazione è avvenuta; se riprova, rischia un doppio addebito. Lo stesso accade con un doppio clic o con un retry automatico.
+A transfer request can succeed on the server while the response is lost (timeout, unstable network, closed page). The client does not know whether the operation happened; if it retries, it risks a double debit. The same happens with a double click or an automatic retry.
 
-Il problema ha tre parti:
+The problem has three parts:
 
-1. **Effetto:** una richiesta ripetuta non deve produrre un secondo effetto.
-2. **Risposta:** chi ripete deve ricevere una risposta precisa e verificabile, non una rappresentazione che dipende da quando la chiede.
-3. **Esito incerto:** chi ha perso la risposta, anche dopo aver chiuso la pagina, deve poter sapere che cosa è successo senza rischiare di ripetere l'operazione.
+1. **Effect:** a repeated request must not produce a second effect.
+2. **Response:** whoever repeats it must receive a precise, verifiable response, not a representation that depends on when it is asked for.
+3. **Uncertain outcome:** whoever lost the response, even after closing the page, must be able to find out what happened without risking repeating the operation.
 
-Riguarda tutte le operazioni non idempotenti per natura: bonifici, aperture di conto, depositi, prelievi, storni.
+It concerns every operation that is not idempotent by nature: transfers, account openings, deposits, withdrawals, reversals.
 
-## Decisione
+## Decision
 
-**Chiave.** Il client invia un header `Idempotency-Key`, obbligatorio sulle operazioni sensibili: un UUID casuale generato quando l'utente conferma l'operazione e riusato in ogni tentativo. La chiave vale per la coppia (utente, chiave).
+**Key.** The client sends an `Idempotency-Key` header, mandatory on sensitive operations: a random UUID generated when the user confirms the operation and reused in every attempt. The key applies to the pair (user, key).
 
-**Dove vive.** Nel **servizio applicativo**, dentro la transazione del caso d'uso, con una chiamata esplicita. Un filtro HTTP non può farlo, perché gira fuori dalla transazione aperta dal servizio.
+**Where it lives.** In the **application service**, inside the use case's transaction, with an explicit call. An HTTP filter cannot do it, because it runs outside the transaction opened by the service.
 
-**Meccanismo**, nella stessa transazione dell'effetto:
+**Mechanism**, in the same transaction as the effect:
 
-1. Il servizio acquisisce il lock consultivo transazionale derivato da (utente, chiave), con `pg_advisory_xact_lock`. Un'altra richiesta con la stessa chiave attende, al più per il tempo massimo di lock; oltre, riceve `409 IDEMPOTENCY_IN_PROGRESS`.
-2. Se esiste una riga confermata per quella chiave, confronta l'impronta (SHA-256 della forma canonica del comando): se coincide restituisce la risposta salvata, altrimenti `422 IDEMPOTENCY_KEY_REUSED`.
-3. Altrimenti inserisce la riga (la chiave primaria resta l'ultima difesa), esegue l'operazione e **salva la risposta**: codice, header rilevanti da un elenco chiuso (oggi `Location`) e corpo esatto, in una colonna `text`.
-4. Il controller invia **sempre** il corpo salvato, anche alla prima esecuzione: prima risposta e replay sono identici per costruzione.
+1. The service acquires the transactional advisory lock derived from (user, key), with `pg_advisory_xact_lock`. Another request with the same key waits, at most for the maximum lock time; beyond that, it receives `409 IDEMPOTENCY_IN_PROGRESS`.
+2. If a committed row exists for that key, it compares the fingerprint (SHA-256 of the canonical form of the command): if it matches it returns the saved response, otherwise `422 IDEMPOTENCY_KEY_REUSED`.
+3. Otherwise it inserts the row (the primary key remains the last line of defence), executes the operation and **saves the response**: status code, relevant headers from a closed list (today `Location`) and exact body, in a `text` column.
+4. The controller **always** sends the saved body, even on the first execution: first response and replay are identical by construction.
 
-**Semantica del replay.**
+**Replay semantics.**
 
-- Si riproducono solo le esecuzioni riuscite (`2xx`), con lo stesso codice, gli stessi header salvati e lo stesso corpo byte per byte, più `Idempotent-Replayed: true`. `X-Request-Id` e `Date` sono quelli della nuova richiesta.
-- Il corpo descrive la risorsa al momento della prima esecuzione, non il suo stato attuale.
-- Un errore non consuma la chiave.
-- La chiave è onorata per **almeno 24 ore**; finché la pulizia non la rimuove resta onorata; dopo la rimozione, una richiesta con quella chiave è nuova.
+- Only successful executions (`2xx`) are replayed, with the same status code, the same saved headers and the same body byte for byte, plus `Idempotent-Replayed: true`. `X-Request-Id` and `Date` are those of the new request.
+- The body describes the resource at the time of the first execution, not its current state.
+- An error does not consume the key.
+- The key is honoured for **at least 24 hours**; until the cleanup removes it, it stays honoured; after removal, a request with that key is new.
 
-**Verifica di un esito incerto.** `GET /idempotency-keys/{key}`:
+**Checking an uncertain outcome.** `GET /idempotency-keys/{key}`:
 
-- tenta il lock consultivo della chiave per al più 2 secondi: se non lo ottiene risponde `IN_PROGRESS`;
-- se lo ottiene e trova la riga, risponde `COMPLETED` con la risposta salvata;
-- se lo ottiene e non trova la riga, risponde `404 IDEMPOTENCY_KEY_NOT_FOUND`.
+- tries the key's advisory lock for at most 2 seconds: if it does not get it, it answers `IN_PROGRESS`;
+- if it gets it and finds the row, it answers `COMPLETED` with the saved response;
+- if it gets it and does not find the row, it answers `404 IDEMPOTENCY_KEY_NOT_FOUND`.
 
-**Obblighi del client** ([specifica API §8.4](../API_SPECIFICATION.md#84-obblighi-del-client)).
+**Client obligations** ([API specification §8.4](../API_SPECIFICATION.md#84-client-obligations)).
 
-- Prima dell'invio salva in `localStorage` solo chiave, tipo di operazione e istante: nessun dato finanziario. I dettagli si recuperano dal backend.
-- Dopo un timeout o un ricaricamento mostra "esito da verificare" e verifica.
-- Considera conclusivo un `404` solo dopo una finestra di assestamento di 60 secondi dall'invio, perché il server conclude ogni richiesta interattiva in circa 7 secondi.
-- Non si affida alla verifica oltre 23 ore.
-- Non trasforma mai un esito incerto in una nuova operazione senza una conferma esplicita dell'utente.
+- Before sending, it saves in `localStorage` only the key, the type of operation and the instant: no financial data. The details are retrieved from the backend.
+- After a timeout or a reload it shows "outcome to be checked" and checks.
+- It considers a `404` conclusive only after a settling window of 60 seconds from sending, because the server completes every interactive request in about 7 seconds.
+- It does not rely on the check beyond 23 hours.
+- It never turns an uncertain outcome into a new operation without an explicit confirmation from the user.
 
-## Alternative considerate
+## Alternatives considered
 
-| Alternativa | Motivo dello scarto |
+| Alternative | Reason for rejection |
 |---|---|
-| Rigenerare la risposta dalla risorsa corrente | Il corpo cambierebbe nel tempo (saldo di un conto appena aperto, nomi delle parti): il contratto "stessa risposta" sarebbe falso e i test non deterministici. |
-| Ricevuta fatta solo di dati immutabili | DTO diversi e nomi "fotografati" sul trasferimento, cioè dati in più nel ledger, per ottenere ciò che il salvataggio della risposta dà con una colonna. |
-| Promettere "stessa risorsa", non "stessa risposta" | Semplice e legittimo, ma più debole e più difficile da verificare. |
-| Identificativo della risorsa scelto dal client (`PUT /transfers/{id}`) | Elegante e idempotente per natura. Meno generale: non si applica a comandi che non creano una risorsa con identificativo scelto dal client. |
-| Chiavi in Redis con scadenza | Non transazionale con il database: chiave registrata ed effetto mancante (o il contrario) dopo un guasto. |
-| Deduplica per contenuto in una finestra di tempo | Euristica: blocca anche due bonifici identici e legittimi, e non protegge oltre la finestra. |
-| Riga di idempotenza in una transazione separata, con stato "in corso" | Necessaria quando l'operazione ha effetti esterni. Qui ogni effetto è nel database; lo stato "in corso" porterebbe la pulizia degli stati rimasti appesi dopo un crash. L'esecuzione in corso si riconosce invece dal lock consultivo. |
-| Filtro HTTP o annotazione con aspetto | Il filtro gira fuori dalla transazione; l'aspetto nasconde l'ordine dei passi, mentre la chiave deve venire prima dei lock sui conti. |
-| Corpo in `jsonb` | `jsonb` riordina le chiavi e normalizza gli spazi: l'identità byte per byte andrebbe persa. |
-| Richiesta completa salvata nel browser | Permetterebbe di reinviarla dopo un ricaricamento, ma lascerebbe dati finanziari sul dispositivo. Ripetere un'operazione "non eseguita" è comunque sicuro. |
+| Regenerate the response from the current resource | The body would change over time (balance of a newly opened account, names of the parties): the "same response" contract would be false and the tests non-deterministic. |
+| A receipt made only of immutable data | Different DTOs and names "snapshotted" on the transfer, that is more data in the ledger, to obtain what saving the response gives with one column. |
+| Promise "same resource", not "same response" | Simple and legitimate, but weaker and harder to verify. |
+| Resource identifier chosen by the client (`PUT /transfers/{id}`) | Elegant and idempotent by nature. Less general: it does not apply to commands that do not create a resource with a client-chosen identifier. |
+| Keys in Redis with expiry | Not transactional with the database: key recorded and effect missing (or the opposite) after a failure. |
+| Deduplication by content within a time window | A heuristic: it also blocks two identical, legitimate transfers, and gives no protection beyond the window. |
+| Idempotency row in a separate transaction, with an "in progress" state | Necessary when the operation has external effects. Here every effect is in the database; the "in progress" state would bring the cleanup of states left hanging after a crash. An execution in progress is recognised by the advisory lock instead. |
+| HTTP filter or annotation with an aspect | The filter runs outside the transaction; the aspect hides the order of the steps, while the key must come before the locks on the accounts. |
+| Body in `jsonb` | `jsonb` reorders keys and normalises whitespace: byte-for-byte identity would be lost. |
+| Full request saved in the browser | It would make it possible to resend it after a reload, but would leave financial data on the device. Repeating an operation "not executed" is safe anyway. |
 
-## Conseguenze
+## Consequences
 
 **Positive**
 
-- Garanzia forte: al più un'esecuzione riuscita per chiave, anche con richieste concorrenti.
-- Replay verificabile con un confronto di byte.
-- Nessuno stato intermedio da gestire o ripulire dopo un crash.
-- Un esito incerto è sempre verificabile entro la finestra, e non autorizza mai da solo una nuova esecuzione.
-- Due richieste identiche si mettono in fila sulla chiave, non sui conti.
+- A strong guarantee: at most one successful execution per key, even with concurrent requests.
+- A replay verifiable with a byte comparison.
+- No intermediate state to manage or clean up after a crash.
+- An uncertain outcome can always be checked within the window, and never by itself authorises a new execution.
+- Two identical requests queue up on the key, not on the accounts.
 
 **Negative**
 
-- Una tabella che cresce a ogni operazione sensibile, con il corpo delle risposte, e richiede pulizia periodica.
-- Una richiesta concorrente con la stessa chiave attende tenendo una connessione occupata; il tempo massimo di attesa va limitato.
-- Il controller invia un JSON già serializzato: lo schema della risposta va dichiarato esplicitamente perché compaia nel documento OpenAPI.
-- Il meccanismo funziona perché l'operazione è interamente nel database. Un'operazione con effetti esterni richiederebbe la variante con stato "in corso".
-- Dopo un ricaricamento il client non può reinviare la stessa richiesta con la stessa chiave: se l'operazione non è avvenuta, l'utente la ripete.
-- La finestra di assestamento di 60 secondi vale solo finché la gerarchia dei tempi resta quella dichiarata: modificarla richiede di rivedere anche questa decisione.
+- A table that grows with every sensitive operation, with the response bodies, and needs periodic cleanup.
+- A concurrent request with the same key waits while holding a connection; the maximum wait must be limited.
+- The controller sends an already serialised JSON: the response schema must be declared explicitly for it to appear in the OpenAPI document.
+- The mechanism works because the operation is entirely in the database. An operation with external effects would require the variant with an "in progress" state.
+- After a reload the client cannot resend the same request with the same key: if the operation did not happen, the user repeats it.
+- The 60-second settling window holds only as long as the hierarchy of timeouts stays as declared: changing it requires revisiting this decision too.
 
-## Verifica
+## Verification
 
-- Stessa richiesta ripetuta in sequenza: un solo trasferimento, corpo identico, `Idempotent-Replayed: true` (RC-04).
-- 20 richieste identiche in parallelo: un solo trasferimento e 19 replay identici byte per byte (RC-05).
-- Conto aperto, movimentato, apertura ripetuta: corpo originale. Nome dell'ordinante modificato, bonifico ripetuto: nomi originali.
-- Stessa chiave con contenuto diverso: `422`. Prima richiesta fallita, seconda con la stessa chiave dopo un deposito: riesce.
-- Orologio avanti di 25 ore senza pulizia: replay. Dopo la pulizia: nuova esecuzione.
-- Verifica con il lock della chiave tenuto dal test: `IN_PROGRESS` (RC-25). Risposta scartata dopo il commit: `COMPLETED`, poi replay.
-- Client: macchina a stati delle operazioni da verificare, incluse le soglie di 60 secondi e 23 ore; il `localStorage` contiene solo i campi ammessi.
-- Scenario k6 con retry (M10).
+- Same request repeated in sequence: one transfer, identical body, `Idempotent-Replayed: true` (RC-04).
+- 20 identical requests in parallel: one transfer and 19 byte-identical replays (RC-05).
+- Account opened, money moved, opening repeated: original body. Payer's name changed, transfer repeated: original names.
+- Same key with different content: `422`. First request failed, second with the same key after a deposit: succeeds.
+- Clock moved forward 25 hours without cleanup: replay. After the cleanup: new execution.
+- Check with the key's lock held by the test: `IN_PROGRESS` (RC-25). Response discarded after the commit: `COMPLETED`, then replay.
+- Client: the state machine of operations to be checked, including the 60-second and 23-hour thresholds; `localStorage` contains only the allowed fields.
+- k6 scenario with retries (M10).
 
-## Note di implementazione
+## Implementation notes
 
-**M5 (nomi degli intestatari, DI-33; la decisione non cambia).** I nomi delle parti vengono ora da `identity` attraverso `platform.directory.AccountHolders`, letti dentro la transazione dell'operazione e salvati nel corpo della risposta. Il replay invia il corpo salvato e non interroga di nuovo la directory. Verificato da `HolderNamesIT.aReplayAfterANameChangeIsTheSavedResponseAndAGetShowsTheNewName`: bonifico, cambio del nome di ordinante e beneficiario, stesso bonifico con la stessa chiave → stato, corpo (byte per byte), `Location` e `Content-Type` identici all'originale, `Idempotent-Replayed: true`, denaro mosso una volta; una `GET` successiva mostra i nomi nuovi.
+**M5 (account holders' names, DI-33; the decision does not change).** The names of the parties now come from `identity` through `platform.directory.AccountHolders`, read inside the operation's transaction and saved in the response body. The replay sends the saved body and does not query the directory again. Verified by `HolderNamesIT.aReplayAfterANameChangeIsTheSavedResponseAndAGetShowsTheNewName`: transfer, change of the payer's and payee's names, same transfer with the same key → status, body (byte for byte), `Location` and `Content-Type` identical to the original, `Idempotent-Replayed: true`, money moved once; a subsequent `GET` shows the new names.
 
-## Revisioni
+## Revisions
 
-- **Fase 0** — La risposta non si rigenera più dalla risorsa ma si salva nella stessa transazione (DI-08); fissata la posizione nel servizio applicativo, con lock consultivo della chiave (DI-09); definita la finestra di conservazione (DI-10); aggiunti la verifica degli esiti incerti e gli obblighi del client (DI-11). Vedi il [registro delle questioni](../DESIGN_ISSUES.md).
+- **Phase 0** — The response is no longer regenerated from the resource but saved in the same transaction (DI-08); its place fixed in the application service, with an advisory lock on the key (DI-09); retention window defined (DI-10); added the check of uncertain outcomes and the client obligations (DI-11). See the [design issue register](../DESIGN_ISSUES.md).

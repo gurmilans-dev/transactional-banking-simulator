@@ -29,11 +29,10 @@ import org.springframework.modulith.core.ApplicationModules;
  * Unit test, no Spring context and no database: the application modules and their boundaries
  * (ADR-0001, SOFTWARE_ARCHITECTURE §5).
  *
- * <p>In M0 the modules contain only their {@code package-info.java}, so {@code verify()} has no
- * code to check yet and would pass even if the rules were not enforced. Two kinds of test make up
- * for it: tests on the declarations themselves (modules, named interfaces, allowed dependencies),
- * and the nested tests, which run the same verification on a fixture that breaks the rules on
- * purpose.
+ * <p>{@code verify()} on the application passes as long as the code respects the rules, so on its
+ * own it would also pass if the rules were not enforced at all. Two kinds of test make up for it:
+ * tests on the declarations themselves (modules, named interfaces, allowed dependencies), and the
+ * nested tests, which run the same verification on a fixture that breaks the rules on purpose.
  */
 class ModularityTest {
 

@@ -1,244 +1,244 @@
 # Transactional Banking Simulator — Domain Model
 
-> **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
+> **Status:** draft 1.1 · Revised after the independent review of Phase 0.
 >
-> **Documenti collegati:** [Requisiti](PRODUCT_REQUIREMENTS.md) · [Architettura](SOFTWARE_ARCHITECTURE.md) · [Specifica API](API_SPECIFICATION.md) · [Piano di implementazione](IMPLEMENTATION_PLAN.md) · [Questioni di progettazione](DESIGN_ISSUES.md) · [ADR](adr/README.md)
+> **Related documents:** [Requirements](PRODUCT_REQUIREMENTS.md) · [Architecture](SOFTWARE_ARCHITECTURE.md) · [API specification](API_SPECIFICATION.md) · [Implementation plan](IMPLEMENTATION_PLAN.md) · [Design issues](DESIGN_ISSUES.md) · [ADRs](adr/README.md)
 
-## 1. Linguaggio del dominio
+## 1. Domain language
 
-I termini seguenti hanno un solo significato in codice, API e documenti.
+The following terms have a single meaning in code, API and documents.
 
-| Termine | Identificatore | Significato |
+| Term | Identifier | Meaning |
 |---|---|---|
-| Conto | `Account` | Contenitore di denaro in una sola valuta, con un saldo e una sequenza di movimenti. |
-| Conto cliente | `type = CUSTOMER` | Conto intestato a un utente. Non può scendere sotto il saldo minimo. |
-| Conto di sistema | `type = SYSTEM` | Conto senza intestatario che rappresenta ciò che sta fuori dalla banca. Può andare in negativo senza limite. |
-| Mondo esterno | `system_code = WORLD` | Conto di sistema da cui provengono i depositi e a cui vanno i prelievi. Non riceve bonifici dai clienti. |
-| Controparte | `system_code = CP:<nome>` | Conto di sistema che simula un soggetto esterno: datore di lavoro, supermercato, locatore. |
-| Trasferimento | `Transfer` | Fatto contabile già avvenuto: un importo è passato da un conto a un altro. Immutabile. |
-| Registrazione | `LedgerEntry` | Effetto di un trasferimento su un conto. Ogni trasferimento ne genera due. Immutabile. |
-| Movimento | — | La registrazione vista dal titolare del conto nell'estratto. |
-| Addebito | `DEBIT` | Registrazione che diminuisce il saldo del conto. |
-| Accredito | `CREDIT` | Registrazione che aumenta il saldo del conto. |
-| Ordinante, beneficiario | `source`, `destination` | Conto addebitato e conto accreditato. |
-| Giroconto | — | Trasferimento tra due conti dello stesso utente. |
-| Storno | `type = REVERSAL` | Nuovo trasferimento, uguale e contrario, che annulla gli effetti di un altro. |
-| Chiave di idempotenza | `Idempotency-Key` | Identificativo casuale scelto dal client per un'intenzione; ripeterla non ripete l'effetto. |
-| Risposta salvata | — | Codice, header rilevanti e corpo della prima risposta riuscita di un'operazione, conservati insieme alla chiave. |
-| Esito incerto | — | Situazione in cui il client non sa se un'operazione sensibile è avvenuta (risposta persa, timeout, pagina chiusa). |
-| Famiglia di sessione | `RefreshTokenFamily` | La sessione nata da un accesso: contiene la catena dei refresh token e si revoca come un'unica unità. |
-| Versione di sicurezza | `security_version` | Contatore dell'utente che cambia con password, stato o ruoli e rende inutilizzabili le sessioni precedenti. |
-| Evento | `outbox_event` | Fatto di dominio registrato per essere consegnato ad altri moduli. |
-| Consegna | `outbox_delivery` | Elaborazione di un evento da parte di un consumatore. |
-| Proiezione | `analytics.movement` | Copia derivata dei movimenti, ottimizzata per l'analisi e ricostruibile. |
+| Account | `Account` | A container of money in a single currency, with a balance and a sequence of movements. |
+| Customer account | `type = CUSTOMER` | An account held by a user. It cannot drop below the minimum balance. |
+| System account | `type = SYSTEM` | An account without a holder that represents what lies outside the bank. It can go negative without limit. |
+| Outside world | `system_code = WORLD` | The system account deposits come from and withdrawals go to. It does not receive transfers from customers. |
+| Counterparty | `system_code = CP:<name>` | A system account that simulates an external party: employer, supermarket, landlord. |
+| Transfer | `Transfer` | An accounting fact that has already happened: an amount has passed from one account to another. Immutable. |
+| Entry | `LedgerEntry` | The effect of a transfer on an account. Every transfer generates two. Immutable. |
+| Movement | — | The entry as seen by the account holder in the statement. |
+| Debit | `DEBIT` | An entry that decreases the account's balance. |
+| Credit | `CREDIT` | An entry that increases the account's balance. |
+| Payer, payee | `source`, `destination` | The debited account and the credited account. |
+| Own-account transfer | — | A transfer between two accounts of the same user. |
+| Reversal | `type = REVERSAL` | A new transfer, equal and opposite, that cancels the effects of another. |
+| Idempotency key | `Idempotency-Key` | A random identifier chosen by the client for an intention; repeating it does not repeat the effect. |
+| Saved response | — | Status code, relevant headers and body of the first successful response of an operation, kept together with the key. |
+| Uncertain outcome | — | A situation in which the client does not know whether a sensitive operation happened (lost response, timeout, closed page). |
+| Session family | `RefreshTokenFamily` | The session born from a sign-in: it contains the chain of refresh tokens and is revoked as a single unit. |
+| Security version | `security_version` | A counter on the user that changes with password, status or roles and makes previous sessions unusable. |
+| Event | `outbox_event` | A domain fact recorded to be delivered to other modules. |
+| Delivery | `outbox_delivery` | The processing of an event by a consumer. |
+| Projection | `analytics.movement` | A derived copy of the movements, optimised for analysis and rebuildable. |
 
-**Convenzione sul segno.** Il saldo è espresso dal punto di vista del titolare, come in un estratto conto: un accredito lo aumenta, un addebito lo diminuisce. Non si usa la convenzione contabile attivo/passivo della banca.
+**Sign convention.** The balance is expressed from the holder's point of view, as in a bank statement: a credit increases it, a debit decreases it. The bank's asset/liability accounting convention is not used.
 
-## 2. Entità e responsabilità
+## 2. Entities and responsibilities
 
-### 2.1 Modulo `identity`
+### 2.1 Module `identity`
 
-| Entità | Responsabilità |
+| Entity | Responsibility |
 |---|---|
-| `User` | Identità di una persona: email, hash della password, nome, stato, ruoli. Tiene il conto dei tentativi di accesso falliti e la versione di sicurezza. |
-| `RefreshTokenFamily` | Una sessione. Nasce all'accesso con la versione di sicurezza dell'utente in quel momento, scade dopo 30 giorni, si revoca aggiornando una sola riga. |
-| `RefreshToken` | Un anello della catena di una famiglia. Vale una sola volta: rinnovare la sessione lo consuma e ne crea il successore. |
+| `User` | A person's identity: email, password hash, name, status, roles. Keeps the count of failed sign-in attempts and the security version. |
+| `RefreshTokenFamily` | A session. Born at sign-in with the user's security version at that moment, expires after 30 days, is revoked by updating a single row. |
+| `RefreshToken` | A link in a family's chain. Valid only once: renewing the session consumes it and creates its successor. |
 
-### 2.2 Modulo `ledger`
+### 2.2 Module `ledger`
 
-| Entità | Responsabilità |
+| Entity | Responsibility |
 |---|---|
-| `Account` | Custodisce saldo, saldo minimo, stato e contatore dei movimenti. È l'unico punto in cui un saldo cambia, tramite le operazioni `debit` e `credit`, che applicano le invarianti. Per i conti di sistema dice se possono ricevere bonifici dai clienti. |
-| `Transfer` | Registra chi ha mosso quanto, da dove a dove, perché e quando. Non ha stato: se esiste, è avvenuto. |
-| `LedgerEntry` | Registra l'effetto su un conto: direzione, importo, numero progressivo nel conto e saldo risultante. |
-| `ReconciliationRun` | Esito di una verifica delle invarianti contabili. |
+| `Account` | Holds balance, minimum balance, status and movement counter. It is the only place where a balance changes, through the `debit` and `credit` operations, which apply the invariants. For system accounts it says whether they can receive transfers from customers. |
+| `Transfer` | Records who moved how much, from where to where, why and when. It has no status: if it exists, it happened. |
+| `LedgerEntry` | Records the effect on an account: direction, amount, sequence number within the account and resulting balance. |
+| `ReconciliationRun` | The outcome of a check of the accounting invariants. |
 
-`Transfer` non ha uno stato `PENDING`. Ciò che deve ancora avvenire (un bonifico programmato, una richiesta in attesa di approvazione) sarebbe un'entità diversa, che produce un `Transfer` quando si realizza. Questa scelta tiene il ledger semplice: contiene solo fatti.
+`Transfer` has no `PENDING` status. What has yet to happen (a scheduled transfer, a request awaiting approval) would be a different entity, which produces a `Transfer` when it happens. This choice keeps the ledger simple: it contains only facts.
 
-### 2.3 Modulo `platform`
+### 2.3 Module `platform`
 
-| Entità | Responsabilità |
+| Entity | Responsibility |
 |---|---|
-| `IdempotencyRecord` | Associa una chiave di idempotenza alla risposta salvata della prima esecuzione riuscita e all'impronta della richiesta. |
-| `OutboxEvent` | Un evento di dominio con il suo payload. |
-| `OutboxDelivery` | Lo stato della consegna di un evento a un consumatore: tentativi, prossimo tentativo, ultimo errore. |
+| `IdempotencyRecord` | Associates an idempotency key with the saved response of the first successful execution and with the request's fingerprint. |
+| `OutboxEvent` | A domain event with its payload. |
+| `OutboxDelivery` | The state of the delivery of an event to a consumer: attempts, next attempt, last error. |
 
-### 2.4 Moduli `analytics`, `notifications`, `audit`
+### 2.4 Modules `analytics`, `notifications`, `audit`
 
-| Entità | Responsabilità |
+| Entity | Responsibility |
 |---|---|
-| `Movement` (analytics) | Un movimento visto da un utente: data contabile, direzione, importo, categoria, controparte, indicatore di giroconto. |
-| `Budget` | Limite mensile di spesa di un utente per una categoria. |
-| `BudgetAlert` | Ricorda che una soglia di un budget è già stata segnalata in un dato mese. |
-| `Notification` | Messaggio in-app per un utente, con stato di lettura. |
-| `AuditEvent` | Chi ha fatto che cosa, su quale risorsa, con quale esito. |
+| `Movement` (analytics) | A movement as seen by a user: booking date, direction, amount, category, counterparty, own-account flag. |
+| `Budget` | A user's monthly spending limit for a category. |
+| `BudgetAlert` | Remembers that a threshold of a budget has already been reported in a given month. |
+| `Notification` | An in-app message for a user, with a read status. |
+| `AuditEvent` | Who did what, on which resource, with which outcome. |
 
-## 3. Relazioni e cardinalità
+## 3. Relationships and cardinality
 
 ```mermaid
 erDiagram
-    APP_USER ||--o{ USER_ROLE : "ha"
-    APP_USER ||--o{ REFRESH_TOKEN_FAMILY : "ha"
-    REFRESH_TOKEN_FAMILY ||--|{ REFRESH_TOKEN : "contiene"
-    APP_USER ||..o{ ACCOUNT : "intestatario di"
-    ACCOUNT ||--o{ LEDGER_ENTRY : "registra"
-    TRANSFER ||--|{ LEDGER_ENTRY : "genera (esattamente 2)"
-    ACCOUNT ||--o{ TRANSFER : "ordinante"
-    ACCOUNT ||--o{ TRANSFER : "beneficiario"
-    TRANSFER |o--o| TRANSFER : "storna"
-    OUTBOX_EVENT ||--o{ OUTBOX_DELIVERY : "consegnato tramite"
-    LEDGER_ENTRY ||..o| MOVEMENT : "proiettata in"
-    APP_USER ||..o{ BUDGET : "definisce"
-    BUDGET ||--o{ BUDGET_ALERT : "ha segnalato"
-    APP_USER ||..o{ NOTIFICATION : "riceve"
+    APP_USER ||--o{ USER_ROLE : "has"
+    APP_USER ||--o{ REFRESH_TOKEN_FAMILY : "has"
+    REFRESH_TOKEN_FAMILY ||--|{ REFRESH_TOKEN : "contains"
+    APP_USER ||..o{ ACCOUNT : "holder of"
+    ACCOUNT ||--o{ LEDGER_ENTRY : "records"
+    TRANSFER ||--|{ LEDGER_ENTRY : "generates (exactly 2)"
+    ACCOUNT ||--o{ TRANSFER : "payer"
+    ACCOUNT ||--o{ TRANSFER : "payee"
+    TRANSFER |o--o| TRANSFER : "reverses"
+    OUTBOX_EVENT ||--o{ OUTBOX_DELIVERY : "delivered through"
+    LEDGER_ENTRY ||..o| MOVEMENT : "projected into"
+    APP_USER ||..o{ BUDGET : "defines"
+    BUDGET ||--o{ BUDGET_ALERT : "has reported"
+    APP_USER ||..o{ NOTIFICATION : "receives"
 ```
 
-Le linee tratteggiate sono riferimenti tra schemi diversi: esistono nel modello, ma **non hanno una chiave esterna** (sezione 4).
+The dashed lines are references between different schemas: they exist in the model, but **have no foreign key** (section 4).
 
-| Relazione | Cardinalità | Note |
+| Relationship | Cardinality | Notes |
 |---|---|---|
-| Utente → famiglie di sessione | 1 a molti | Una per ogni accesso ancora valido o conservato. |
-| Famiglia → refresh token | 1 a 1..molti | Una catena; al più un anello non consumato. |
-| Utente → conti | 1 a 0..5 | I conti di sistema non hanno intestatario. Riferimento senza chiave esterna. |
-| Trasferimento → registrazioni | 1 a esattamente 2 | Un addebito e un accredito. Verificato dal database al commit. |
-| Conto → registrazioni | 1 a molti | Ordinate da `account_seq`, senza buchi. |
-| Trasferimento → storno | 1 a 0..1 | Uno storno non può essere stornato. |
-| Evento → consegne | 1 a 0..n | Una per ogni consumatore registrato al momento della pubblicazione. |
-| Registrazione → movimento analytics | 1 a 0..1 | Solo le registrazioni su conti cliente vengono proiettate. Riferimento senza chiave esterna. |
+| User → session families | 1 to many | One for every sign-in still valid or kept. |
+| Family → refresh tokens | 1 to 1..many | A chain; at most one link not consumed. |
+| User → accounts | 1 to 0..5 | System accounts have no holder. Reference without a foreign key. |
+| Transfer → entries | 1 to exactly 2 | One debit and one credit. Verified by the database at commit. |
+| Account → entries | 1 to many | Ordered by `account_seq`, without gaps. |
+| Transfer → reversal | 1 to 0..1 | A reversal cannot be reversed. |
+| Event → deliveries | 1 to 0..n | One for every consumer registered at the time of publication. |
+| Entry → analytics movement | 1 to 0..1 | Only entries on customer accounts are projected. Reference without a foreign key. |
 
-## 4. Schema logico del database
+## 4. Logical database schema
 
-Ogni modulo possiede uno schema. I tipi sono quelli di PostgreSQL. Gli script di migrazione definitivi si scrivono durante l'implementazione; questa sezione ne fissa il contenuto.
+Every module owns a schema. The types are PostgreSQL's. The final migration scripts are written during implementation; this section fixes their content.
 
-**Identificatori.**
+**Identifiers.**
 
-- Risorse esposte dall'API (utenti, conti, trasferimenti, notifiche, budget, eventi): `uuid` in versione 7, generati dall'applicazione. Sono ordinati nel tempo, quindi gli inserimenti cadono in fondo all'indice invece che in punti casuali, e non sono enumerabili come un progressivo.
-- Righe interne ad alto volume (`ledger_entry`, `outbox_delivery`, `audit_event`): `bigint` da sequenza. Sono più compatti, e per `ledger_entry` l'uso di una sequenza (non di una colonna identity) permette a Hibernate di raggruppare gli inserimenti.
+- Resources exposed by the API (users, accounts, transfers, notifications, budgets, events): version 7 `uuid`s, generated by the application. They are time-ordered, so inserts land at the end of the index instead of at random points, and they cannot be enumerated like a sequence.
+- High-volume internal rows (`ledger_entry`, `outbox_delivery`, `audit_event`): `bigint` from a sequence. They are more compact, and for `ledger_entry` the use of a sequence (not an identity column) lets Hibernate batch the inserts.
 
-**Riferimenti tra schemi.** Nessuna chiave esterna attraversa gli schemi. Un riferimento a un dato di un altro modulo (l'intestatario di un conto, il destinatario di una notifica, l'utente di un budget) è un identificativo senza vincolo: il modulo che lo scrive lo ricava dall'utente autenticato o da un evento. Gli utenti non vengono mai cancellati, quindi un riferimento non diventa orfano per cancellazione. Questa regola mantiene ogni schema di proprietà di un solo modulo e permette di creare gli schemi in qualunque ordine. Un test verifica che non esistano chiavi esterne tra schemi.
+**References between schemas.** No foreign key crosses schemas. A reference to another module's data (the holder of an account, the recipient of a notification, the user of a budget) is an identifier without a constraint: the module that writes it takes it from the authenticated user or from an event. Users are never deleted, so a reference does not become orphaned by deletion. This rule keeps every schema owned by a single module and allows the schemas to be created in any order. A test verifies that no foreign keys exist between schemas.
 
 ### 4.1 Schema `identity`
 
-**`app_user`** (il nome `user` è riservato in PostgreSQL)
+**`app_user`** (the name `user` is reserved in PostgreSQL)
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `uuid` | Chiave primaria. |
-| `email` | `varchar(254)` | Obbligatoria. Salvata in minuscolo. Indice univoco su `lower(email)`. |
-| `password_hash` | `varchar(255)` | Obbligatoria. Formato `{argon2}…`. |
-| `full_name` | `varchar(120)` | Obbligatorio. Campo unico: nome e cognome non si distinguono con certezza, quindi il mascheramento di [DI-33](DESIGN_ISSUES.md#di-33--nome-dellintestatario-nelle-risposte-del-ledger) è una convenzione (prima parola, iniziale dell'ultima). Campi strutturati sono un'evoluzione possibile. |
-| `status` | `varchar(16)` | `ACTIVE` o `DISABLED`. |
-| `failed_login_count` | `integer` | Predefinito 0, non negativo. |
-| `locked_until` | `timestamptz` | Nullo se non bloccato. |
-| `security_version` | `bigint` | Predefinito 0. Incrementata a ogni cambio di password, di stato o di ruoli. |
-| `created_at`, `updated_at` | `timestamptz` | Obbligatorie. |
+| `id` | `uuid` | Primary key. |
+| `email` | `varchar(254)` | Mandatory. Stored in lower case. Unique index on `lower(email)`. |
+| `password_hash` | `varchar(255)` | Mandatory. Format `{argon2}…`. |
+| `full_name` | `varchar(120)` | Mandatory. A single field: first name and surname cannot be told apart with certainty, so the masking of [DI-33](DESIGN_ISSUES.md#di-33--account-holders-name-in-the-ledger-responses) is a convention (first word, initial of the last). Structured fields are a possible evolution. |
+| `status` | `varchar(16)` | `ACTIVE` or `DISABLED`. |
+| `failed_login_count` | `integer` | Default 0, not negative. |
+| `locked_until` | `timestamptz` | Null if not locked. |
+| `security_version` | `bigint` | Default 0. Incremented at every change of password, status or roles. |
+| `created_at`, `updated_at` | `timestamptz` | Mandatory. |
 
-**`user_role`**: `user_id` (chiave esterna verso `app_user`), `role` (`CUSTOMER`, `OPERATOR`, `ADMIN`). Chiave primaria composta.
+**`user_role`**: `user_id` (foreign key to `app_user`), `role` (`CUSTOMER`, `OPERATOR`, `ADMIN`). Composite primary key.
 
 **`refresh_token_family`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `uuid` | Chiave primaria. |
-| `user_id` | `uuid` | Chiave esterna verso `app_user`. Indicizzata. |
-| `security_version` | `bigint` | Versione dell'utente al momento dell'accesso. La famiglia vale solo finché coincide con quella corrente. |
-| `created_at` | `timestamptz` | Momento dell'accesso. |
-| `expires_at` | `timestamptz` | Scadenza assoluta: 30 giorni dall'accesso. |
+| `id` | `uuid` | Primary key. |
+| `user_id` | `uuid` | Foreign key to `app_user`. Indexed. |
+| `security_version` | `bigint` | The user's version at sign-in. The family is valid only as long as it matches the current one. |
+| `created_at` | `timestamptz` | Moment of sign-in. |
+| `expires_at` | `timestamptz` | Absolute expiry: 30 days from sign-in. |
 | `revoked_at`, `revoked_reason` | `timestamptz`, `varchar(32)` | `LOGOUT`, `REUSE_DETECTED`, `ADMIN`. |
 
 **`refresh_token`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `uuid` | Chiave primaria. |
-| `family_id` | `uuid` | Chiave esterna verso `refresh_token_family`. Indicizzata. |
-| `token_hash` | `char(64)` | SHA-256 in esadecimale. Univoco. |
-| `issued_at` | `timestamptz` | Emissione. |
-| `expires_at` | `timestamptz` | Scadenza per inattività: 7 giorni dall'emissione. |
-| `consumed_at` | `timestamptz` | Valorizzata quando il token viene usato per un rinnovo. |
+| `id` | `uuid` | Primary key. |
+| `family_id` | `uuid` | Foreign key to `refresh_token_family`. Indexed. |
+| `token_hash` | `char(64)` | SHA-256 in hexadecimal. Unique. |
+| `issued_at` | `timestamptz` | Issue. |
+| `expires_at` | `timestamptz` | Expiry for inactivity: 7 days from issue. |
+| `consumed_at` | `timestamptz` | Set when the token is used for a renewal. |
 
-**Quando un refresh token è valido.** Tutte le condizioni insieme: il token esiste e non è consumato; non è scaduto; la sua famiglia non è revocata né scaduta; la versione di sicurezza della famiglia coincide con quella corrente dell'utente; l'utente è attivo. Ne segue che **revocare non richiede di toccare i token**: basta aggiornare la riga della famiglia (uscita, riuso) oppure incrementare la versione dell'utente (cambio password, disabilitazione, cambio ruoli). Un successore creato mentre la revoca è in corso nasce in una famiglia già revocata o con una versione superata, quindi non è utilizzabile.
+**When a refresh token is valid.** All the conditions together: the token exists and is not consumed; it has not expired; its family is neither revoked nor expired; the family's security version matches the user's current one; the user is active. It follows that **revoking does not require touching the tokens**: it is enough to update the family's row (sign-out, reuse) or increment the user's version (password change, disabling, role change). A successor created while the revocation is in progress is born in an already revoked family or with an outdated version, so it is unusable.
 
-Il refresh token è un valore casuale di 256 bit: non serve un hash lento come per le password, perché non è indovinabile. SHA-256 permette inoltre di cercarlo per uguaglianza.
+The refresh token is a random value of 256 bits: it does not need a slow hash as passwords do, because it cannot be guessed. SHA-256 also allows looking it up by equality.
 
 ### 4.2 Schema `ledger`
 
 **`account`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `uuid` | Chiave primaria. |
-| `account_number` | `varchar(16)` | Obbligatorio, univoco. Formato nella sezione 4.6. |
-| `type` | `varchar(16)` | `CUSTOMER` o `SYSTEM`. |
-| `owner_user_id` | `uuid` | Intestatario. Riferimento senza chiave esterna (schema `identity`). Indicizzato. Nullo per i conti di sistema. |
-| `system_code` | `varchar(64)` | Univoco. Nullo per i conti cliente. |
-| `product` | `varchar(16)` | `CHECKING` o `SAVINGS`. Nullo per i conti di sistema. |
-| `display_name` | `varchar(120)` | Obbligatorio. |
-| `currency` | `char(3)` | Codice ISO 4217. |
-| `accepts_customer_transfers` | `boolean` | Il conto può essere beneficiario di un bonifico disposto da un cliente. Sempre vero per i conti cliente; vero per le controparti; falso per `WORLD`. |
-| `balance_minor` | `bigint` | Saldo in unità minori. Predefinito 0. |
-| `min_balance_minor` | `bigint` | Saldo minimo. Nullo significa "nessun limite" ed è ammesso solo per i conti di sistema. |
-| `entry_seq` | `bigint` | Numero dell'ultima registrazione. Predefinito 0. |
+| `id` | `uuid` | Primary key. |
+| `account_number` | `varchar(16)` | Mandatory, unique. Format in section 4.6. |
+| `type` | `varchar(16)` | `CUSTOMER` or `SYSTEM`. |
+| `owner_user_id` | `uuid` | Holder. Reference without a foreign key (schema `identity`). Indexed. Null for system accounts. |
+| `system_code` | `varchar(64)` | Unique. Null for customer accounts. |
+| `product` | `varchar(16)` | `CHECKING` or `SAVINGS`. Null for system accounts. |
+| `display_name` | `varchar(120)` | Mandatory. |
+| `currency` | `char(3)` | ISO 4217 code. |
+| `accepts_customer_transfers` | `boolean` | The account can be the payee of a transfer ordered by a customer. Always true for customer accounts; true for counterparties; false for `WORLD`. |
+| `balance_minor` | `bigint` | Balance in minor units. Default 0. |
+| `min_balance_minor` | `bigint` | Minimum balance. Null means "no limit" and is allowed only for system accounts. |
+| `entry_seq` | `bigint` | Number of the last entry. Default 0. |
 | `status` | `varchar(16)` | `ACTIVE`, `FROZEN`, `CLOSED`. |
-| `opened_at`, `closed_at` | `timestamptz` | `closed_at` nullo finché il conto non è chiuso. |
+| `opened_at`, `closed_at` | `timestamptz` | `closed_at` null until the account is closed. |
 
-Vincoli:
+Constraints:
 
-- Univocità di `(id, currency)`, che serve come destinazione delle chiavi esterne composte di `transfer` e `ledger_entry`.
-- `CHECK`: un conto cliente ha intestatario, prodotto e saldo minimo, `system_code` nullo e `accepts_customer_transfers` vero; un conto di sistema ha `system_code` e nessun intestatario.
+- Uniqueness of `(id, currency)`, which serves as the target of the composite foreign keys of `transfer` and `ledger_entry`.
+- `CHECK`: a customer account has a holder, a product and a minimum balance, a null `system_code` and `accepts_customer_transfers` true; a system account has a `system_code` and no holder.
 - `CHECK (min_balance_minor IS NULL OR balance_minor >= min_balance_minor)`.
 - `CHECK (status <> 'CLOSED' OR balance_minor = 0)`.
 - `CHECK (entry_seq >= 0)`.
 
-**Colonne immutabili.** L'utente applicativo può aggiornare solo `balance_minor`, `entry_seq`, `status` e `closed_at` (privilegi per colonna). Tutte le altre colonne, comprese valuta, intestatario, numero e `accepts_customer_transfers`, non cambiano dopo l'inserimento. Nelle entità JPA sono marcate `updatable = false`, perché altrimenti Hibernate includerebbe nell'`UPDATE` anche le colonne non modificate e il database lo rifiuterebbe. È ciò che rende sicuro leggere queste colonne senza lock (sezione 6.3).
+**Immutable columns.** The application user can update only `balance_minor`, `entry_seq`, `status` and `closed_at` (column privileges). All the other columns, including currency, holder, number and `accepts_customer_transfers`, do not change after insertion. In the JPA entities they are marked `updatable = false`, because otherwise Hibernate would include unchanged columns in the `UPDATE` and the database would reject it. This is what makes it safe to read these columns without a lock (section 6.3).
 
 **`transfer`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `uuid` | Chiave primaria. |
+| `id` | `uuid` | Primary key. |
 | `type` | `varchar(16)` | `TRANSFER`, `DEPOSIT`, `WITHDRAWAL`, `REVERSAL`. |
-| `source_account_id` | `uuid` | Con `currency`: chiave esterna composta verso `account (id, currency)`. |
-| `destination_account_id` | `uuid` | Con `currency`: chiave esterna composta verso `account (id, currency)`. |
-| `amount_minor` | `bigint` | Strettamente positivo. |
-| `currency` | `char(3)` | Obbligatoria. Per le due chiavi esterne composte coincide con la valuta di entrambi i conti. |
-| `description` | `varchar(140)` | Causale, facoltativa. |
-| `category` | `varchar(24)` | Categoria dichiarata, facoltativa. |
+| `source_account_id` | `uuid` | With `currency`: composite foreign key to `account (id, currency)`. |
+| `destination_account_id` | `uuid` | With `currency`: composite foreign key to `account (id, currency)`. |
+| `amount_minor` | `bigint` | Strictly positive. |
+| `currency` | `char(3)` | Mandatory. Because of the two composite foreign keys it matches the currency of both accounts. |
+| `description` | `varchar(140)` | Description, optional. |
+| `category` | `varchar(24)` | Declared category, optional. |
 | `channel` | `varchar(16)` | `WEB`, `OPERATOR`, `SIMULATOR`. |
-| `initiated_by_user_id` | `uuid` | Chi ha disposto l'operazione. Riferimento senza chiave esterna. Nullo per il simulatore. |
-| `reverses_transfer_id` | `uuid` | Chiave esterna verso `transfer`. Indice univoco parziale sui valori non nulli. |
-| `posted_at` | `timestamptz` | Momento della registrazione. |
+| `initiated_by_user_id` | `uuid` | Who ordered the operation. Reference without a foreign key. Null for the simulator. |
+| `reverses_transfer_id` | `uuid` | Foreign key to `transfer`. Partial unique index on non-null values. |
+| `posted_at` | `timestamptz` | Moment of posting. |
 
-Vincoli `CHECK`: `source_account_id <> destination_account_id`; `amount_minor > 0`; `reverses_transfer_id` è valorizzato se e solo se `type = 'REVERSAL'`.
+`CHECK` constraints: `source_account_id <> destination_account_id`; `amount_minor > 0`; `reverses_transfer_id` is set if and only if `type = 'REVERSAL'`.
 
-Non ci sono indici su `source_account_id` e `destination_account_id`: le ricerche per conto passano da `ledger_entry`. Ogni indice in più su una tabella ad alto volume rallenta le scritture.
+There are no indexes on `source_account_id` and `destination_account_id`: lookups by account go through `ledger_entry`. Every extra index on a high-volume table slows down writes.
 
-**Controllo differito della partita doppia.** Un *constraint trigger* `transfer_balanced`, definito `AFTER INSERT ON ledger.transfer … DEFERRABLE INITIALLY DEFERRED`, viene eseguito **al commit** della transazione che ha inserito il trasferimento. Verifica che il trasferimento abbia esattamente due registrazioni:
+**Deferred double-entry check.** A *constraint trigger* `transfer_balanced`, defined `AFTER INSERT ON ledger.transfer … DEFERRABLE INITIALLY DEFERRED`, runs **at the commit** of the transaction that inserted the transfer. It verifies that the transfer has exactly two entries:
 
-- un `DEBIT` sul conto ordinante;
-- un `CREDIT` sul conto beneficiario;
-- entrambe con importo e valuta del trasferimento.
+- a `DEBIT` on the payer's account;
+- a `CREDIT` on the payee's account;
+- both with the transfer's amount and currency.
 
-Se la verifica fallisce, il commit fallisce e l'intera transazione è annullata. Poiché il controllo avviene al commit, l'ordine degli `INSERT` dentro la transazione non conta. Dopo il commit nessuna registrazione può essere aggiunta (unicità per direzione), modificata o cancellata (privilegi), quindi la coppia resta valida per sempre.
+If the check fails, the commit fails and the whole transaction is rolled back. Because the check happens at commit, the order of the `INSERT`s inside the transaction does not matter. After the commit no entry can be added (uniqueness per direction), modified or deleted (privileges), so the pair stays valid forever.
 
 **`ledger_entry`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `bigint` | Chiave primaria, da sequenza. |
-| `transfer_id` | `uuid` | Chiave esterna verso `transfer`. |
-| `account_id` | `uuid` | Con `currency`: chiave esterna composta verso `account (id, currency)`. |
-| `account_seq` | `bigint` | Progressivo della registrazione nel conto, da 1, senza buchi. |
-| `direction` | `varchar(6)` | `DEBIT` o `CREDIT`. |
-| `amount_minor` | `bigint` | Strettamente positivo. |
-| `currency` | `char(3)` | Uguale alla valuta del conto (chiave esterna composta) e a quella del trasferimento (trigger). |
-| `balance_after_minor` | `bigint` | Saldo del conto dopo questa registrazione. |
-| `posted_at` | `timestamptz` | Uguale a quello del trasferimento. |
+| `id` | `bigint` | Primary key, from a sequence. |
+| `transfer_id` | `uuid` | Foreign key to `transfer`. |
+| `account_id` | `uuid` | With `currency`: composite foreign key to `account (id, currency)`. |
+| `account_seq` | `bigint` | Sequence number of the entry within the account, from 1, without gaps. |
+| `direction` | `varchar(6)` | `DEBIT` or `CREDIT`. |
+| `amount_minor` | `bigint` | Strictly positive. |
+| `currency` | `char(3)` | Equal to the account's currency (composite foreign key) and to the transfer's (trigger). |
+| `balance_after_minor` | `bigint` | The account's balance after this entry. |
+| `posted_at` | `timestamptz` | Equal to the transfer's. |
 
-Vincoli di unicità:
+Uniqueness constraints:
 
-- `(account_id, account_seq)`: definisce l'ordine totale dei movimenti di un conto ed è l'indice che serve l'estratto.
-- `(transfer_id, direction)`: un trasferimento ha al più un addebito e al più un accredito.
+- `(account_id, account_seq)`: defines the total order of an account's movements and is the index that serves the statement.
+- `(transfer_id, direction)`: a transfer has at most one debit and at most one credit.
 
 **`reconciliation_run`**: `id`, `started_at`, `finished_at`, `status` (`RUNNING`, `PASSED`, `FAILED`), `accounts_checked`, `mismatch_count`, `details` (`jsonb`), `triggered_by`.
 
@@ -246,434 +246,434 @@ Vincoli di unicità:
 
 **`idempotency_record`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `user_id` | `uuid` | Parte della chiave primaria. Le chiavi sono uniche per utente. Riferimento senza chiave esterna. |
-| `idempotency_key` | `varchar(64)` | Parte della chiave primaria. |
-| `operation` | `varchar(64)` | Ad esempio `transfers.create`. |
-| `request_hash` | `char(64)` | SHA-256 della richiesta in forma canonica. |
-| `resource_type`, `resource_id` | `varchar(32)`, `uuid` | La risorsa creata. |
-| `response_status` | `smallint` | Codice HTTP della prima risposta. |
-| `response_headers` | `jsonb` | Solo gli header rilevanti per il client, scelti da un elenco chiuso; oggi solo `Location`. |
-| `response_body` | `text` | Corpo esatto inviato la prima volta. Testo e non `jsonb`, perché `jsonb` riordina le chiavi e perderebbe l'identità byte per byte. |
-| `created_at` | `timestamptz` | Momento della prima esecuzione. |
-| `expires_at` | `timestamptz` | `created_at` + 24 ore. Indice per la pulizia. |
+| `user_id` | `uuid` | Part of the primary key. Keys are unique per user. Reference without a foreign key. |
+| `idempotency_key` | `varchar(64)` | Part of the primary key. |
+| `operation` | `varchar(64)` | For example `transfers.create`. |
+| `request_hash` | `char(64)` | SHA-256 of the request in canonical form. |
+| `resource_type`, `resource_id` | `varchar(32)`, `uuid` | The resource created. |
+| `response_status` | `smallint` | HTTP status code of the first response. |
+| `response_headers` | `jsonb` | Only the headers relevant to the client, chosen from a closed list; today only `Location`. |
+| `response_body` | `text` | The exact body sent the first time. Text and not `jsonb`, because `jsonb` reorders keys and would lose byte-for-byte identity. |
+| `created_at` | `timestamptz` | Moment of the first execution. |
+| `expires_at` | `timestamptz` | `created_at` + 24 hours. Index for the cleanup. |
 
-Una riga di questa tabella **visibile ad altre transazioni rappresenta sempre un'operazione riuscita e confermata**: viene scritta nella stessa transazione dell'effetto, che, se fallisce, la annulla. Non esiste uno stato "in corso" salvato; l'esecuzione in corso si riconosce dal lock consultivo della chiave (sezione 10).
+A row of this table **visible to other transactions always represents a successful, committed operation**: it is written in the same transaction as the effect, which rolls it back if it fails. No saved "in progress" state exists; an execution in progress is recognised by the key's advisory lock (section 10).
 
 **`outbox_event`**: `id` (`uuid`), `event_type`, `schema_version`, `aggregate_type`, `aggregate_id`, `payload` (`jsonb`), `occurred_at`, `request_id`.
 
 **`outbox_delivery`**
 
-| Colonna | Tipo | Vincoli e note |
+| Column | Type | Constraints and notes |
 |---|---|---|
-| `id` | `bigint` | Chiave primaria, da sequenza. |
-| `event_id` | `uuid` | Chiave esterna verso `outbox_event`. |
-| `handler` | `varchar(64)` | Nome stabile del consumatore. Univoco insieme a `event_id`. |
+| `id` | `bigint` | Primary key, from a sequence. |
+| `event_id` | `uuid` | Foreign key to `outbox_event`. |
+| `handler` | `varchar(64)` | Stable name of the consumer. Unique together with `event_id`. |
 | `status` | `varchar(8)` | `PENDING`, `DONE`, `DEAD`. |
-| `attempts` | `integer` | Tentativi falliti. |
-| `next_attempt_at` | `timestamptz` | Non prima di questo istante. |
-| `last_error` | `text` | Ultimo errore, troncato. |
-| `processed_at` | `timestamptz` | Momento del completamento. |
+| `attempts` | `integer` | Failed attempts. |
+| `next_attempt_at` | `timestamptz` | Not before this instant. |
+| `last_error` | `text` | Last error, truncated. |
+| `processed_at` | `timestamptz` | Moment of completion. |
 
-Indice parziale su `next_attempt_at` limitato alle righe `PENDING`: resta piccolo anche quando le consegne completate si accumulano. Il protocollo del worker è in [DI-21](DESIGN_ISSUES.md#di-21--protocollo-del-worker-delloutbox), da chiudere prima di M6.
+Partial index on `next_attempt_at` limited to `PENDING` rows: it stays small even when completed deliveries pile up. The worker protocol is in [DI-21](DESIGN_ISSUES.md#di-21--outbox-worker-protocol), to be closed before M6.
 
-### 4.4 Schemi `analytics`, `notifications`, `audit`
+### 4.4 Schemas `analytics`, `notifications`, `audit`
 
-**`analytics.movement`** (migrazione `V7`): `entry_id` (`bigint`, chiave primaria, uguale all'identificativo della registrazione), `user_id`, `account_id`, `transfer_id`, `direction`, `amount_minor` (negativo per uno storno), `currency`, `category`, `internal` (`boolean`, vero per i giroconti), `booked_at` (`timestamptz`), `booked_on` (`date`, giorno nel fuso di riferimento). Indici su `(user_id, booked_on)` e `transfer_id`. Nessuna chiave esterna. Rispetto al progetto iniziale manca `counterparty_name`: la proiezione non contiene nomi, che restano in `identity` (DI-33). L'applicazione può cancellarne le righe: è un dato derivato, ricostruibile.
+**`analytics.movement`** (migration `V7`): `entry_id` (`bigint`, primary key, equal to the entry's identifier), `user_id`, `account_id`, `transfer_id`, `direction`, `amount_minor` (negative for a reversal), `currency`, `category`, `internal` (`boolean`, true for own-account transfers), `booked_at` (`timestamptz`), `booked_on` (`date`, the day in the reference time zone). Indexes on `(user_id, booked_on)` and `transfer_id`. No foreign keys. Compared with the initial design, `counterparty_name` is missing: the projection contains no names, which stay in `identity` (DI-33). The application can delete its rows: it is derived, rebuildable data.
 
-**`analytics.budget`**: `id`, `user_id`, `category`, `currency`, `monthly_limit_minor` (positivo), `created_at`, `updated_at`, `version` (lock ottimistico). Univoco su `(user_id, category, currency)`.
+**`analytics.budget`**: `id`, `user_id`, `category`, `currency`, `monthly_limit_minor` (positive), `created_at`, `updated_at`, `version` (optimistic lock). Unique on `(user_id, category, currency)`.
 
-**`analytics.budget_alert`**: chiave primaria `(budget_id, period_month, threshold_pct)`, più `created_at`.
+**`analytics.budget_alert`**: primary key `(budget_id, period_month, threshold_pct)`, plus `created_at`.
 
-**`notifications.notification`**: `id`, `user_id` (riferimento senza chiave esterna), `type`, `title`, `body`, `data` (`jsonb`), `source_event_id`, `created_at`, `read_at`. Univoco su `(source_event_id, user_id, type)`. Indice su `(user_id, id)`; indice parziale su `user_id` per le non lette.
+**`notifications.notification`**: `id`, `user_id` (reference without a foreign key), `type`, `title`, `body`, `data` (`jsonb`), `source_event_id`, `created_at`, `read_at`. Unique on `(source_event_id, user_id, type)`. Index on `(user_id, id)`; partial index on `user_id` for unread ones.
 
-**`audit.audit_event`**: `id` (`bigint`), `occurred_at`, `actor_user_id` (nullo per azioni anonime o di sistema), `actor_roles`, `action`, `target_type`, `target_id`, `outcome` (`SUCCESS`, `FAILURE`), `request_id`, `ip`, `user_agent`, `details` (`jsonb`). Indici su `(actor_user_id, id)` e `(target_type, target_id, id)`. Nessuna chiave esterna: l'audit non deve dipendere da altre tabelle.
+**`audit.audit_event`**: `id` (`bigint`), `occurred_at`, `actor_user_id` (null for anonymous or system actions), `actor_roles`, `action`, `target_type`, `target_id`, `outcome` (`SUCCESS`, `FAILURE`), `request_id`, `ip`, `user_agent`, `details` (`jsonb`). Indexes on `(actor_user_id, id)` and `(target_type, target_id, id)`. No foreign keys: the audit must not depend on other tables.
 
-### 4.5 Riepilogo dei vincoli di integrità
+### 4.5 Summary of integrity constraints
 
-| Tipo | Dove | Scopo |
+| Type | Where | Purpose |
 |---|---|---|
-| Chiave primaria e univoca | Tutte le tabelle | Identità; unicità di email, numero di conto, hash del token, chiave di idempotenza. |
-| Chiave esterna semplice | Solo dentro lo stesso schema | Nessuna registrazione senza trasferimento; nessun token senza famiglia. |
-| Chiave esterna composta | `transfer` e `ledger_entry` verso `account (id, currency)` | Valuta di trasferimento, registrazioni e conti sempre coerente. |
-| `CHECK` | `account`, `transfer`, `ledger_entry`, colonne di stato | Saldo minimo, importi positivi, conti diversi, forma dei conti, valori ammessi. |
-| Trigger di vincolo differito | `transfer` | Esattamente un addebito sull'ordinante e un accredito sul beneficiario, con importo e valuta del trasferimento. |
-| Unicità composta | `ledger_entry`, `outbox_delivery`, `notification`, `budget` | Ordine dei movimenti; al più una consegna, una notifica e un budget per chiave. |
-| Indice univoco parziale | `transfer.reverses_transfer_id` | Al più uno storno per trasferimento. |
-| Privilegi di tabella | `ledger_entry`, `transfer`, `audit_event` | Sola aggiunta: nessun `UPDATE` o `DELETE` dall'applicazione. |
-| Privilegi di colonna | `account` | Solo saldo, progressivo, stato e chiusura sono modificabili. |
+| Primary and unique key | Every table | Identity; uniqueness of email, account number, token hash, idempotency key. |
+| Simple foreign key | Only within the same schema | No entry without a transfer; no token without a family. |
+| Composite foreign key | `transfer` and `ledger_entry` to `account (id, currency)` | Currency of transfer, entries and accounts always consistent. |
+| `CHECK` | `account`, `transfer`, `ledger_entry`, status columns | Minimum balance, positive amounts, different accounts, shape of the accounts, allowed values. |
+| Deferred constraint trigger | `transfer` | Exactly one debit on the payer and one credit on the payee, with the transfer's amount and currency. |
+| Composite uniqueness | `ledger_entry`, `outbox_delivery`, `notification`, `budget` | Order of movements; at most one delivery, one notification and one budget per key. |
+| Partial unique index | `transfer.reverses_transfer_id` | At most one reversal per transfer. |
+| Table privileges | `ledger_entry`, `transfer`, `audit_event` | Append-only: no `UPDATE` or `DELETE` from the application. |
+| Column privileges | `account` | Only balance, sequence number, status and closure can be modified. |
 
-Regola generale: **un'invariante che il database può esprimere viene espressa nel database**. Il codice applicativo la controlla prima, per dare un errore comprensibile; il vincolo resta come ultima difesa contro errori di programmazione e accessi concorrenti. La sezione 7 dice, invariante per invariante, chi la garantisce.
+General rule: **an invariant that the database can express is expressed in the database**. The application code checks it first, to give an understandable error; the constraint remains as the last line of defence against programming errors and concurrent access. Section 7 says, invariant by invariant, who guarantees it.
 
-### 4.6 Numero di conto
+### 4.6 Account number
 
-Formato fittizio di 16 caratteri: `FB` + 2 cifre di controllo + 12 cifre. Le cifre di controllo si calcolano con l'algoritmo mod 97 usato dagli IBAN (ISO 7064). Il prefisso `FB` non è un codice paese: un numero del simulatore non può essere scambiato per un IBAN reale.
+A fictitious 16-character format: `FB` + 2 check digits + 12 digits. The check digits are computed with the mod 97 algorithm used by IBANs (ISO 7064). The `FB` prefix is not a country code: a simulator number cannot be mistaken for a real IBAN.
 
-Le cifre di controllo permettono di riconoscere un errore di battitura prima di interrogare il database, sia nel frontend sia nel backend.
+The check digits allow recognising a typing error before querying the database, both in the front end and in the backend.
 
-## 5. Importi e valute
+## 5. Amounts and currencies
 
-**Rappresentazione.**
+**Representation.**
 
-- Nel database: `bigint` in unità minori della valuta (centesimi per l'euro), sempre accompagnato dalla colonna `currency`.
-- Nel dominio: value object `Money(amountMinor, currency)`. È l'unico tipo con cui il codice maneggia denaro; non esistono `long` o `BigDecimal` "nudi" che rappresentino importi.
-- Nell'API: oggetto `{ "amount": "125.50", "currency": "EUR" }` con l'importo come stringa decimale.
+- In the database: `bigint` in minor units of the currency (cents for the euro), always accompanied by the `currency` column.
+- In the domain: value object `Money(amountMinor, currency)`. It is the only type through which the code handles money; there are no "bare" `long`s or `BigDecimal`s representing amounts.
+- In the API: object `{ "amount": "125.50", "currency": "EUR" }` with the amount as a decimal string.
 
-**Regole.**
+**Rules.**
 
-1. **Mai virgola mobile.** `double` e `float` non compaiono in nessun punto del percorso del denaro, nemmeno nel frontend.
-2. **Somme e sottrazioni solo tra importi della stessa valuta**, con controllo di overflow (`Math.addExact`).
-3. **Nessun arrotondamento in ingresso.** Un importo con più decimali di quelli della valuta (ad esempio `10.005` in euro) viene rifiutato. La conversione da stringa usa `BigDecimal` con modalità `UNNECESSARY`, che solleva un errore invece di arrotondare.
-4. **Un trasferimento ha importo strettamente positivo** e non superiore al massimo per operazione (configurabile; valore iniziale 1.000.000,00).
-5. **Una valuta per conto, la stessa valuta per i due conti di un trasferimento.** La coerenza è imposta dalle chiavi esterne composte. Nella v1 è abilitato solo l'euro, ma ogni importo porta la sua valuta: aggiungere una seconda valuta non richiede di cambiare lo schema.
-6. **Nessuna divisione di denaro nella v1.** Non ci sono interessi né commissioni ripartite. Quando serviranno, la ripartizione andrà fatta con un algoritmo di allocazione che distribuisce i resti, non arrotondando ogni quota.
-7. **Percentuali e medie esistono solo in lettura** (analytics). Si calcolano in SQL come `numeric`, si arrotondano per la visualizzazione e non rientrano mai nel ledger.
+1. **Never floating point.** `double` and `float` appear nowhere on the path of money, not even in the front end.
+2. **Additions and subtractions only between amounts of the same currency**, with overflow checks (`Math.addExact`).
+3. **No rounding on input.** An amount with more decimals than the currency has (for example `10.005` in euros) is refused. The conversion from string uses `BigDecimal` with mode `UNNECESSARY`, which raises an error instead of rounding.
+4. **A transfer has a strictly positive amount**, not above the maximum per operation (configurable; initial value 1,000,000.00).
+5. **One currency per account, the same currency for the two accounts of a transfer.** Consistency is enforced by the composite foreign keys. In v1 only the euro is enabled, but every amount carries its currency: adding a second currency does not require changing the schema.
+6. **No division of money in v1.** There is no interest and no split fee. When they are needed, the split will have to be done with an allocation algorithm that distributes the remainders, not by rounding each share.
+7. **Percentages and averages exist only for reading** (analytics). They are computed in SQL as `numeric`, rounded for display and never enter the ledger.
 
-**Perché interi e non `NUMERIC` con `BigDecimal`.** Entrambi sono esatti. Gli interi rendono impossibile un'intera classe di errori: scale diverse (`1.0` e `1.00` sono `BigDecimal` diversi per `equals`), arrotondamenti impliciti, decimali in eccesso. Il costo è la conversione ai bordi, concentrata in `Money`. Dettagli in [ADR-0004](adr/0004-importi-in-unita-minori.md).
+**Why integers and not `NUMERIC` with `BigDecimal`.** Both are exact. Integers make a whole class of errors impossible: different scales (`1.0` and `1.00` are different `BigDecimal`s for `equals`), implicit rounding, excess decimals. The cost is the conversion at the edges, concentrated in `Money`. Details in [ADR-0004](adr/0004-importi-in-unita-minori.md).
 
-## 6. Modello delle transazioni finanziarie
+## 6. Model of financial transactions
 
-### 6.1 Partita doppia
+### 6.1 Double entry
 
-Ogni trasferimento produce due registrazioni dello stesso importo: un addebito sul conto ordinante e un accredito sul conto beneficiario.
+Every transfer produces two entries of the same amount: a debit on the payer's account and a credit on the payee's account.
 
-Esempio: Alice (saldo 100,00 €) trasferisce 30,00 € a Bob (saldo 50,00 €).
+Example: Alice (balance €100.00) transfers €30.00 to Bob (balance €50.00).
 
-| Conto | `account_seq` | Direzione | Importo | Saldo dopo |
+| Account | `account_seq` | Direction | Amount | Balance after |
 |---|---|---|---|---|
 | Alice | 8 | `DEBIT` | 3000 | 7000 |
 | Bob | 3 | `CREDIT` | 3000 | 8000 |
 
-Esempio: un operatore registra un deposito di 500,00 € sul conto di Alice. L'ordinante è il conto di sistema `WORLD`, il cui saldo diventa più negativo.
+Example: an operator records a deposit of €500.00 on Alice's account. The payer is the `WORLD` system account, whose balance becomes more negative.
 
-| Conto | Direzione | Importo | Saldo dopo |
+| Account | Direction | Amount | Balance after |
 |---|---|---|---|
 | `WORLD` | `DEBIT` | 50000 | −50000 |
 | Alice | `CREDIT` | 50000 | 57000 |
 
-Ne segue la proprietà centrale: **la somma dei saldi di tutti i conti, per valuta, è sempre zero**. Il saldo negativo dei conti di sistema è esattamente il denaro presente sui conti dei clienti.
+The central property follows: **the sum of the balances of all accounts, per currency, is always zero**. The negative balance of the system accounts is exactly the money held in the customers' accounts.
 
-| Tipo | Ordinante | Beneficiario | Chi lo dispone |
+| Type | Payer | Payee | Who orders it |
 |---|---|---|---|
-| `TRANSFER` | Conto cliente dell'utente | Un altro conto attivo con `accepts_customer_transfers`: un conto cliente o una controparte | Cliente, simulatore |
-| `DEPOSIT` | `WORLD` | Conto cliente | Operatore, simulatore |
-| `WITHDRAWAL` | Conto cliente | `WORLD` | Operatore |
-| `REVERSAL` | Il beneficiario dell'originale | L'ordinante dell'originale | Operatore |
+| `TRANSFER` | The user's customer account | Another active account with `accepts_customer_transfers`: a customer account or a counterparty | Customer, simulator |
+| `DEPOSIT` | `WORLD` | Customer account | Operator, simulator |
+| `WITHDRAWAL` | Customer account | `WORLD` | Operator |
+| `REVERSAL` | The payee of the original | The payer of the original | Operator |
 
-`WORLD` non riceve bonifici dai clienti: il denaro esce dalla banca solo con un prelievo registrato da un operatore.
+`WORLD` does not receive transfers from customers: money leaves the bank only through a withdrawal recorded by an operator.
 
-### 6.2 Saldo materializzato e saldo progressivo
+### 6.2 Materialised balance and running balance
 
-Il saldo corrente sta sulla riga del conto (`balance_minor`) ed è aggiornato nella stessa transazione che inserisce le registrazioni. Calcolarlo ogni volta sommando le registrazioni avrebbe un costo crescente con lo storico.
+The current balance sits on the account row (`balance_minor`) and is updated in the same transaction that inserts the entries. Computing it every time by summing the entries would have a cost that grows with the history.
 
-Ogni registrazione porta anche il proprio `account_seq` e il saldo risultante (`balance_after_minor`). Sono valori ben definiti perché le registrazioni di un conto vengono scritte sotto il lock del conto, quindi una alla volta. Ne derivano tre vantaggi:
+Every entry also carries its own `account_seq` and the resulting balance (`balance_after_minor`). They are well-defined values because an account's entries are written under the account's lock, so one at a time. Three advantages follow:
 
-- L'estratto mostra il saldo dopo ogni movimento senza calcoli.
-- La paginazione usa `account_seq`, che è stabile e senza ambiguità.
-- La riconciliazione può verificare l'intera catena dei saldi.
+- The statement shows the balance after every movement without computation.
+- Pagination uses `account_seq`, which is stable and unambiguous.
+- The reconciliation can verify the whole chain of balances.
 
-### 6.3 Registrazione di un trasferimento
+### 6.3 Posting a transfer
 
-Tutti i passi avvengono in un'unica transazione `READ COMMITTED`, aperta dal servizio applicativo.
+All the steps happen in a single `READ COMMITTED` transaction, opened by the application service.
 
-1. **Validazione** del comando: importo positivo e nei limiti, valuta abilitata, conti diversi, numero di conto beneficiario con cifre di controllo corrette.
-2. **Chiave di idempotenza.** Il servizio acquisisce il lock consultivo transazionale della coppia (utente, chiave). Se esiste già una riga confermata per quella chiave, confronta l'impronta e restituisce la risposta salvata (oppure `422` se l'impronta è diversa) senza proseguire. Altrimenti inserisce la riga; la chiave primaria resta l'ultima difesa (sezione 10).
-3. **Risoluzione con letture scalari.** Il conto ordinante viene cercato tra quelli dell'utente e il beneficiario per numero, con **proiezioni** (identificativo, intestatario, tipo, valuta, `accepts_customer_transfers`), mai caricando l'entità `Account`. Queste colonne sono immutabili (sezione 4.2), quindi leggerle senza lock è sicuro. Se il beneficiario non accetta bonifici dai clienti, la richiesta è respinta qui.
-4. **Lock** delle due righe `account`, in ordine deterministico, con due istruzioni distinte. La query che acquisisce il lock è quella che carica l'entità.
-5. **Controlli sotto lock**, sullo stato appena letto: entrambi i conti utilizzabili (stato), fondi sufficienti (`balance − amount ≥ min_balance`).
-6. **Scrittura**: una riga `transfer`; per ciascun conto, incremento di `entry_seq`, aggiornamento del saldo e inserimento di una riga `ledger_entry` con progressivo e saldo risultante.
-7. **Audit** dell'azione ed **evento** `TransferPosted` nell'outbox, con una consegna per ogni consumatore (aggiunti in M5 e M6).
-8. **Risposta salvata**: il servizio serializza la risposta (codice, `Location`, corpo) e la scrive nella riga di idempotenza. Il controller invierà esattamente quei byte.
-9. **Commit.** PostgreSQL esegue il trigger differito `transfer_balanced`: se la coppia di registrazioni non è corretta, il commit fallisce.
+1. **Validation** of the command: positive amount within the limits, enabled currency, different accounts, payee account number with correct check digits.
+2. **Idempotency key.** The service acquires the transactional advisory lock of the pair (user, key). If a committed row already exists for that key, it compares the fingerprint and returns the saved response (or `422` if the fingerprint differs) without going further. Otherwise it inserts the row; the primary key remains the last line of defence (section 10).
+3. **Resolution with scalar reads.** The payer's account is looked up among the user's and the payee by number, with **projections** (identifier, holder, type, currency, `accepts_customer_transfers`), never loading the `Account` entity. These columns are immutable (section 4.2), so reading them without a lock is safe. If the payee does not accept transfers from customers, the request is rejected here.
+4. **Lock** of the two `account` rows, in a deterministic order, with two separate statements. The query that acquires the lock is the one that loads the entity.
+5. **Checks under the lock**, on the state just read: both accounts usable (status), sufficient funds (`balance − amount ≥ min_balance`).
+6. **Write**: one `transfer` row; for each account, increment of `entry_seq`, update of the balance and insertion of a `ledger_entry` row with sequence number and resulting balance.
+7. **Audit** of the action and **event** `TransferPosted` in the outbox, with one delivery per consumer (added in M5 and M6).
+8. **Saved response**: the service serialises the response (status code, `Location`, body) and writes it in the idempotency row. The controller will send exactly those bytes.
+9. **Commit.** PostgreSQL runs the deferred trigger `transfer_balanced`: if the pair of entries is not correct, the commit fails.
 
-Se un qualunque passo fallisce, la transazione viene annullata per intero: nessun saldo cambiato, nessuna registrazione, nessun evento, nessuna chiave di idempotenza.
+If any step fails, the transaction is rolled back entirely: no balance changed, no entry, no event, no idempotency key.
 
-**Perché quest'ordine.**
+**Why this order.**
 
-- La chiave di idempotenza viene prima dei lock sui conti: due richieste identiche si mettono in fila sulla chiave e la seconda non occupa i conti.
-- Il passo 3 usa proiezioni perché, se l'entità `Account` entrasse nel persistence context prima del lock, la query del passo 4 restituirebbe l'istanza già presente **senza ricaricarne lo stato**: la riga sarebbe bloccata, ma il controllo dei fondi userebbe il saldo letto prima.
-- I controlli che dipendono da stato mutabile (stato del conto, saldo) vengono dopo il lock: farli prima significherebbe decidere su dati che possono cambiare un istante dopo.
-- Una violazione del trigger al commit indica un difetto del servizio, non un errore dell'utente: produce `500 INTERNAL_ERROR` e un errore nel log.
+- The idempotency key comes before the locks on the accounts: two identical requests queue up on the key and the second does not occupy the accounts.
+- Step 3 uses projections because, if the `Account` entity entered the persistence context before the lock, the query of step 4 would return the instance already present **without reloading its state**: the row would be locked, but the funds check would use the balance read earlier.
+- The checks that depend on mutable state (account status, balance) come after the lock: doing them earlier would mean deciding on data that can change an instant later.
+- A trigger violation at commit indicates a defect in the service, not a user error: it produces `500 INTERNAL_ERROR` and an error in the log.
 
-### 6.4 Storno
+### 6.4 Reversal
 
-Lo storno crea un nuovo trasferimento `REVERSAL` con ordinante e beneficiario invertiti e lo stesso importo, collegato all'originale da `reverses_transfer_id`. L'originale non viene toccato. Uno storno può fallire per fondi insufficienti, se il beneficiario ha già speso il denaro. Uno storno non può essere stornato a sua volta. Il modo in cui lo storno entra nelle analisi è in [DI-28](DESIGN_ISSUES.md#di-28--storni-nelle-analisi).
+A reversal creates a new `REVERSAL` transfer with payer and payee inverted and the same amount, linked to the original by `reverses_transfer_id`. The original is not touched. A reversal can fail for insufficient funds, if the payee has already spent the money. A reversal cannot itself be reversed. How the reversal enters the analytics is in [DI-28](DESIGN_ISSUES.md#di-28--reversals-in-the-analytics).
 
-## 7. Invarianti del dominio
+## 7. Domain invariants
 
-Per ogni invariante la tabella dice chi la garantisce:
+For every invariant the table says who guarantees it:
 
-- il **database**, cioè vale anche se il codice applicativo è difettoso;
-- il **servizio**, cioè il codice applicativo, che per molte invarianti dà anche l'errore comprensibile;
-- la **rilevazione**, cioè chi se ne accorge se viene violata.
+- the **database**, that is it holds even if the application code is defective;
+- the **service**, that is the application code, which for many invariants also gives the understandable error;
+- **detection**, that is who notices if it is violated.
 
-| ID | Invariante | Database | Servizio | Rilevazione |
+| ID | Invariant | Database | Service | Detection |
 |---|---|---|---|---|
-| INV-01 | Ogni trasferimento ha esattamente un `DEBIT` sull'ordinante e un `CREDIT` sul beneficiario, di importo e valuta del trasferimento. | Trigger differito; unicità `(transfer_id, direction)`; sola aggiunta. | Motore di registrazione, unico punto di scrittura. | Test del trigger; riconciliazione (controllo 3). |
-| INV-02 | Per ogni valuta, la somma dei saldi di tutti i conti è zero. | — | Conseguenza di INV-01 e INV-03. | Riconciliazione (controllo 4). |
-| INV-03 | Il saldo di un conto è uguale alla somma degli accrediti meno la somma degli addebiti. | — | Saldo e registrazioni scritti nella stessa transazione, sotto lock. | Riconciliazione (controllo 1), anche dopo ogni test di concorrenza. |
-| INV-04 | Il saldo di un conto con saldo minimo non scende mai sotto quel minimo. | `CHECK`. | Controllo sotto lock. | Test di doppia spesa (RC-01). |
-| INV-05 | I progressivi di un conto sono 1, 2, 3… senza buchi né duplicati, e ogni saldo risultante è il precedente più o meno l'importo. | Unicità `(account_id, account_seq)`: niente duplicati. | Scrittura sotto lock: niente buchi, catena corretta. | Riconciliazione (controllo 2). |
-| INV-06 | Trasferimenti e registrazioni non vengono mai modificati né cancellati. | Privilegi di tabella. | — | Test sui privilegi. |
-| INV-07 | Ordinante e beneficiario sono conti diversi nella stessa valuta del trasferimento. | `CHECK`; chiavi esterne composte. | Validazione. | Test del motore e dello schema. |
-| INV-08 | L'importo di trasferimenti e registrazioni è strettamente positivo. | `CHECK`. | Validazione. | Test del motore. |
-| INV-09 | Un conto `CLOSED` ha saldo zero e non riceve più registrazioni. Un conto `FROZEN` non partecipa a trasferimenti disposti dai clienti. | `CHECK` sul saldo dei conti chiusi. | Controllo dello stato sotto lock. | Test di blocco concorrente (RC-06). |
-| INV-10 | Un trasferimento è stornato al più una volta. | Indice univoco parziale. | — | Storni paralleli (RC-07). |
-| INV-11 | Una chiave di idempotenza di un utente corrisponde al più a un'esecuzione riuscita. | Chiave primaria; stessa transazione dell'effetto. | Lock consultivo della chiave; confronto dell'impronta. | 20 richieste parallele (RC-05). |
-| INV-12 | Un conto cliente ha un intestatario e un saldo minimo; un conto di sistema ha un codice e nessun intestatario. | `CHECK`. | — | Test sullo schema. |
-| INV-13 | Un utente ha al più 5 conti cliente. | — | Lock consultivo per utente, poi conteggio. | Aperture parallele (RC-08). |
-| INV-14 | L'email di un utente è unica senza distinzione tra maiuscole e minuscole. | Indice univoco su `lower(email)`. | Traduzione dell'errore. | Registrazioni parallele (RC-09). |
-| INV-15 | Un refresh token viene consumato al più una volta. | `UPDATE` condizionale atomico. | — | Rinnovi paralleli (RC-11). |
-| INV-16 | Gli eventi di audit non vengono mai modificati né cancellati. | Privilegi di tabella. | — | Test sui privilegi. |
-| INV-17 | Un evento esiste nell'outbox se e solo se la transazione di business è stata confermata. | Atomicità della transazione. | Pubblicazione solo dentro una transazione attiva. | Test con rollback forzato. |
-| INV-18 | Il beneficiario di un bonifico disposto da un cliente accetta bonifici dai clienti (`WORLD` escluso). | — | Controllo al passo 3 su colonna immutabile. | Test del motore. |
-| INV-19 | Valuta, intestatario, numero e tipo di un conto non cambiano dopo la creazione. | Privilegi di colonna. | `updatable = false` nelle entità. | Test sui privilegi. |
-| INV-20 | Una sessione revocata, scaduta o con versione di sicurezza superata non si rinnova, nemmeno con richieste concorrenti. | `UPDATE` condizionale; lock di riga su famiglia e utente. | Regola di validità della sezione 4.1. | RC-23, RC-24. |
-| INV-21 | Entro la finestra di conservazione, la risposta a una richiesta ripetuta coincide byte per byte con la prima risposta riuscita. | Riga salvata nella stessa transazione. | Il controller invia sempre il corpo salvato. | Test di replay. |
+| INV-01 | Every transfer has exactly one `DEBIT` on the payer and one `CREDIT` on the payee, with the transfer's amount and currency. | Deferred trigger; uniqueness of `(transfer_id, direction)`; append-only. | Posting engine, the only write point. | Trigger test; reconciliation (check 3). |
+| INV-02 | For every currency, the sum of the balances of all accounts is zero. | — | Consequence of INV-01 and INV-03. | Reconciliation (check 4). |
+| INV-03 | An account's balance equals the sum of the credits minus the sum of the debits. | — | Balance and entries written in the same transaction, under the lock. | Reconciliation (check 1), also after every concurrency test. |
+| INV-04 | The balance of an account with a minimum balance never drops below that minimum. | `CHECK`. | Check under the lock. | Double-spending test (RC-01). |
+| INV-05 | An account's sequence numbers are 1, 2, 3… without gaps or duplicates, and every resulting balance is the previous one plus or minus the amount. | Uniqueness of `(account_id, account_seq)`: no duplicates. | Writing under the lock: no gaps, correct chain. | Reconciliation (check 2). |
+| INV-06 | Transfers and entries are never modified or deleted. | Table privileges. | — | Privilege tests. |
+| INV-07 | Payer and payee are different accounts in the transfer's currency. | `CHECK`; composite foreign keys. | Validation. | Engine and schema tests. |
+| INV-08 | The amount of transfers and entries is strictly positive. | `CHECK`. | Validation. | Engine test. |
+| INV-09 | A `CLOSED` account has a zero balance and receives no more entries. A `FROZEN` account does not take part in transfers ordered by customers. | `CHECK` on the balance of closed accounts. | Status check under the lock. | Concurrent blocking test (RC-06). |
+| INV-10 | A transfer is reversed at most once. | Partial unique index. | — | Parallel reversals (RC-07). |
+| INV-11 | A user's idempotency key corresponds to at most one successful execution. | Primary key; same transaction as the effect. | Advisory lock on the key; fingerprint comparison. | 20 parallel requests (RC-05). |
+| INV-12 | A customer account has a holder and a minimum balance; a system account has a code and no holder. | `CHECK`. | — | Schema test. |
+| INV-13 | A user has at most 5 customer accounts. | — | Advisory lock per user, then a count. | Parallel openings (RC-08). |
+| INV-14 | A user's email is unique regardless of case. | Unique index on `lower(email)`. | Translation of the error. | Parallel sign-ups (RC-09). |
+| INV-15 | A refresh token is consumed at most once. | Atomic conditional `UPDATE`. | — | Parallel renewals (RC-11). |
+| INV-16 | Audit events are never modified or deleted. | Table privileges. | — | Privilege tests. |
+| INV-17 | An event exists in the outbox if and only if the business transaction has been committed. | Atomicity of the transaction. | Publication only inside an active transaction. | Test with a forced rollback. |
+| INV-18 | The payee of a transfer ordered by a customer accepts transfers from customers (`WORLD` excluded). | — | Check at step 3 on an immutable column. | Engine test. |
+| INV-19 | An account's currency, holder, number and type do not change after creation. | Column privileges. | `updatable = false` in the entities. | Privilege tests. |
+| INV-20 | A session that is revoked, expired or with an outdated security version is not renewed, not even with concurrent requests. | Conditional `UPDATE`; row locks on family and user. | Validity rule of section 4.1. | RC-23, RC-24. |
+| INV-21 | Within the retention window, the response to a repeated request matches byte for byte the first successful response. | Row saved in the same transaction. | The controller always sends the saved body. | Replay tests. |
 
-### 7.1 Che cosa garantisce chi
+### 7.1 Who guarantees what
 
-**Il database garantisce** la struttura della partita doppia (INV-01), la coerenza delle valute (INV-07), gli importi positivi (INV-08), il saldo minimo (INV-04), l'assenza di progressivi duplicati (parte di INV-05), l'immutabilità di trasferimenti, registrazioni, audit e colonne identificative dei conti (INV-06, INV-16, INV-19), lo storno unico (INV-10), l'unicità di chiavi, email e token (INV-11, INV-14, INV-15). Valgono anche se il codice applicativo è difettoso.
+**The database guarantees** the structure of double entry (INV-01), the consistency of currencies (INV-07), positive amounts (INV-08), the minimum balance (INV-04), the absence of duplicate sequence numbers (part of INV-05), the immutability of transfers, entries, audit and identifying account columns (INV-06, INV-16, INV-19), the single reversal (INV-10), the uniqueness of keys, emails and tokens (INV-11, INV-14, INV-15). They hold even if the application code is defective.
 
-**Il servizio applicativo è responsabile** del saldo materializzato (INV-03), dei progressivi senza buchi e della catena dei saldi (parte di INV-05), dello stato dei conti (INV-09), del limite di conti per utente (INV-13), della regola sui beneficiari (INV-18), della validità delle sessioni (INV-20), della risposta salvata (INV-21).
+**The application service is responsible** for the materialised balance (INV-03), gap-free sequence numbers and the chain of balances (part of INV-05), the status of accounts (INV-09), the limit of accounts per user (INV-13), the rule on payees (INV-18), the validity of sessions (INV-20), the saved response (INV-21).
 
-**La riconciliazione rileva** le violazioni di INV-02, INV-03 e INV-05, e ricontrolla INV-01 come seconda difesa.
+**The reconciliation detects** violations of INV-02, INV-03 and INV-05, and re-checks INV-01 as a second line of defence.
 
-**Che cosa nessuno dei tre rileva.** Un trasferimento corretto nella forma ma sbagliato nell'intenzione, per esempio un beneficiario scelto male dal codice, rispetta tutti i vincoli e supera la riconciliazione. Lo coprono solo i test del servizio.
+**What none of the three detects.** A transfer correct in form but wrong in intent, for example a payee badly chosen by the code, respects every constraint and passes the reconciliation. Only the service tests cover it.
 
-### 7.2 Riconciliazione
+### 7.2 Reconciliation
 
-La riconciliazione esegue quattro controlli:
+The reconciliation runs four checks:
 
-1. Per ogni conto: `balance_minor` uguale alla somma con segno delle sue registrazioni.
-2. Per ogni conto: `entry_seq` e `balance_minor` uguali a progressivo e saldo dell'ultima registrazione; catena dei saldi coerente (funzione finestra sul progressivo).
-3. Per ogni trasferimento: esattamente due registrazioni, coerenti con il trasferimento.
-4. Per ogni valuta: somma dei saldi uguale a zero.
+1. For every account: `balance_minor` equal to the signed sum of its entries.
+2. For every account: `entry_seq` and `balance_minor` equal to the sequence number and balance of the last entry; a consistent chain of balances (window function on the sequence number).
+3. For every transfer: exactly two entries, consistent with the transfer.
+4. For every currency: sum of the balances equal to zero.
 
-I controlli girano in una transazione di sola lettura `REPEATABLE READ`. In PostgreSQL questo livello dà a tutta la transazione una stessa fotografia dei dati: senza, due query successive vedrebbero stati diversi e trasferimenti confermati nel mezzo produrrebbero falsi scostamenti. La riconciliazione è un lavoro in background con limiti di tempo propri, mai una richiesta interattiva.
+The checks run in a read-only `REPEATABLE READ` transaction. In PostgreSQL this level gives the whole transaction the same snapshot of the data: without it, two successive queries would see different states and transfers committed in between would produce false discrepancies. The reconciliation is a background job with its own time limits, never an interactive request.
 
-**Se la riconciliazione fallisce.** Nella v1:
+**If the reconciliation fails.** In v1:
 
-- l'esecuzione termina con stato `FAILED` e l'elenco degli scostamenti (conto o trasferimento, valore atteso, valore trovato);
-- la metrica `bankingsim.reconciliation.mismatches` diventa maggiore di zero e l'esito finisce nell'audit;
-- non c'è alcuna correzione automatica. L'operatore blocca i conti coinvolti e avvia l'indagine;
-- se lo scostamento è tra saldo materializzato e registrazioni, la fonte di verità sono le registrazioni: il saldo si ricalcola con una procedura SQL documentata, eseguita dall'utente proprietario e registrata nell'audit;
-- se l'errore sta nelle registrazioni stesse (possibile solo per un difetto che rispetta tutti i vincoli), si corregge con nuovi movimenti, mai modificando quelli esistenti.
+- the run ends with status `FAILED` and the list of discrepancies (account or transfer, expected value, value found);
+- the metric `bankingsim.reconciliation.mismatches` becomes greater than zero and the outcome ends up in the audit;
+- there is no automatic correction. The operator blocks the accounts involved and starts the investigation;
+- if the discrepancy is between the materialised balance and the entries, the source of truth is the entries: the balance is recomputed with a documented SQL procedure, run by the owner user and recorded in the audit;
+- if the error is in the entries themselves (possible only for a defect that respects every constraint), it is corrected with new movements, never by modifying the existing ones.
 
-## 8. Consistenza e concorrenza
+## 8. Consistency and concurrency
 
-### 8.1 Livello di isolamento
+### 8.1 Isolation level
 
-Le transazioni di scrittura usano `READ COMMITTED`, il livello predefinito di PostgreSQL, con lock espliciti dove servono.
+Write transactions use `READ COMMITTED`, PostgreSQL's default level, with explicit locks where needed.
 
-In `READ COMMITTED` una `SELECT … FOR UPDATE` che trova la riga bloccata aspetta; quando il lock si libera, **rilegge la versione più recente della riga**. Chi ottiene il lock vede quindi il saldo aggiornato dalla transazione precedente. È la proprietà su cui si regge il controllo dei fondi.
+In `READ COMMITTED` a `SELECT … FOR UPDATE` that finds the row locked waits; when the lock is released, it **re-reads the most recent version of the row**. Whoever obtains the lock therefore sees the balance updated by the previous transaction. It is the property on which the funds check rests.
 
-| Alternativa | Perché non è stata scelta |
+| Alternative | Why it was not chosen |
 |---|---|
-| `SERIALIZABLE` ovunque, con retry | Corretto ed elegante: il database rileva da solo i conflitti. Ma ogni transazione può fallire con un errore di serializzazione e deve essere ritentabile dall'inizio, e il numero di retry sotto contesa è poco prevedibile. |
-| Lock ottimistico (`@Version`) con retry | Adatto quando i conflitti sono rari. Su un conto molto usato quasi tutte le transazioni concorrenti falliscono e riprovano, sprecando lavoro. |
-| Solo `UPDATE` condizionale (`… WHERE balance >= :amount`) | Valido per il solo saldo. Qui servono anche progressivo e saldo risultante della registrazione, che richiedono di leggere lo stato del conto. |
+| `SERIALIZABLE` everywhere, with retries | Correct and elegant: the database detects conflicts by itself. But every transaction can fail with a serialisation error and must be retryable from the start, and the number of retries under contention is hard to predict. |
+| Optimistic locking (`@Version`) with retries | Suitable when conflicts are rare. On a heavily used account almost every concurrent transaction fails and retries, wasting work. |
+| Conditional `UPDATE` only (`… WHERE balance >= :amount`) | Valid for the balance alone. Here the entry's sequence number and resulting balance are needed too, which require reading the account's state. |
 
-Dettagli in [ADR-0005](adr/0005-lock-pessimistico-ordinato.md).
+Details in [ADR-0005](adr/0005-lock-pessimistico-ordinato.md).
 
-### 8.2 Protocollo di lock sui conti
+### 8.2 Locking protocol for accounts
 
-1. **Prima del lock, solo letture scalari.** Le letture che precedono il lock (risoluzione, proprietà) usano proiezioni, mai entità `Account`, e riguardano solo colonne immutabili.
-2. **Chi modifica un conto ne blocca la riga.** Vale per trasferimenti, blocco, sblocco e chiusura.
-3. **Chi blocca più conti lo fa in un ordine deterministico**, deciso da un solo comparatore in un solo componente, usato da tutti i percorsi, con un'istruzione distinta per ogni conto. Due transazioni che acquisiscono i lock nello stesso ordine non possono attendersi a vicenda. Attenzione: `java.util.UUID.compareTo` confronta i bit come `long` con segno e ordina diversamente da PostgreSQL. Non è un problema finché l'ordine viene deciso sempre in Java; lo diventerebbe se un percorso ordinasse con `ORDER BY` in SQL.
-4. **Lock prima, controlli dopo.** Nessuna decisione su stato mutabile letto prima del lock.
-5. **Il lock si acquisisce caricando l'entità**, con una query di repository annotata con il lock pessimistico.
-6. **Transazioni brevi.** Tra il lock e il commit ci sono solo operazioni sul database.
-7. **Attesa limitata.** Il tempo massimo di attesa di un lock è fissato per la transazione (sezione 10.3 dell'[architettura](SOFTWARE_ARCHITECTURE.md#103-tempi-massimi)); al superamento la richiesta fallisce con `ACCOUNT_BUSY` ed è ritentabile con la stessa chiave.
+1. **Before the lock, only scalar reads.** The reads that precede the lock (resolution, ownership) use projections, never `Account` entities, and involve only immutable columns.
+2. **Whoever modifies an account locks its row.** This applies to transfers, freezing, unfreezing and closure.
+3. **Whoever locks more than one account does so in a deterministic order**, decided by a single comparator in a single component, used by every path, with a separate statement for each account. Two transactions that acquire the locks in the same order cannot wait for each other. Note: `java.util.UUID.compareTo` compares the bits as signed `long`s and orders differently from PostgreSQL. This is not a problem as long as the order is always decided in Java; it would become one if a path ordered with `ORDER BY` in SQL.
+4. **Lock first, checks after.** No decision on mutable state read before the lock.
+5. **The lock is acquired by loading the entity**, with a repository query annotated with the pessimistic lock.
+6. **Short transactions.** Between the lock and the commit there are only database operations.
+7. **Bounded wait.** The maximum wait for a lock is set for the transaction (section 10.3 of the [architecture](SOFTWARE_ARCHITECTURE.md#103-timeouts)); when it is exceeded, the request fails with `ACCOUNT_BUSY` and can be retried with the same key.
 
-Se nonostante l'ordinamento PostgreSQL segnala un deadlock (per esempio per un percorso di codice che viola il protocollo), la transazione vittima viene ritentata una sola volta e l'evento viene registrato come errore: indica un difetto da correggere.
+If PostgreSQL reports a deadlock despite the ordering (for example because of a code path that violates the protocol), the victim transaction is retried once only and the event is logged as an error: it indicates a defect to fix.
 
-### 8.3 Che cosa non richiede lock
+### 8.3 What does not require a lock
 
-- **Letture** di saldo ed estratto: MVCC fornisce una vista coerente senza bloccare chi scrive.
-- **Inserimenti indipendenti** (notifiche, movimenti della proiezione, eventi di audit): sono protetti da vincoli di unicità, non da lock.
-- **Dati immutabili** (colonne identificative dei conti, trasferimenti, registrazioni).
+- **Reads** of balance and statement: MVCC provides a consistent view without blocking writers.
+- **Independent inserts** (notifications, projection movements, audit events): they are protected by unique constraints, not by locks.
+- **Immutable data** (identifying account columns, transfers, entries).
 
-## 9. Catalogo delle race condition
+## 9. Race condition catalogue
 
-Per ogni situazione: che cosa andrebbe storto senza protezione, come viene prevenuta e quale test lo dimostra. Le voci rimandate a una questione aperta (`DI-…`) hanno una direzione approvata, da completare prima della milestone indicata nel [registro](DESIGN_ISSUES.md).
+For each situation: what would go wrong without protection, how it is prevented and which test demonstrates it. The entries that refer to an open issue (`DI-…`) have an approved direction, to be completed before the milestone indicated in the [register](DESIGN_ISSUES.md).
 
-| ID | Situazione | Senza protezione | Prevenzione | Test |
+| ID | Situation | Without protection | Prevention | Test |
 |---|---|---|---|---|
-| RC-01 | Due bonifici simultanei dallo stesso conto. | Entrambi leggono lo stesso saldo e lo spendono: saldo negativo o aggiornamento perso. | Lock di riga prima della lettura del saldo; `CHECK` sul minimo. | N thread, importi che superano il saldo: riesce solo il numero atteso. |
-| RC-02 | A→B e B→A nello stesso istante. | Ciascuna transazione tiene un conto e aspetta l'altro: deadlock. | Lock in ordine deterministico. | Bonifici incrociati in parallelo, molte iterazioni, nessun errore `40P01`. |
-| RC-03 | Il conto entra nel persistence context prima del lock. | La query con lock restituisce l'istanza già presente senza ricaricarla: il controllo dei fondi usa un saldo vecchio. | Letture preliminari solo con proiezioni; lock acquisito dalla query di caricamento. | Risoluzione, modifica del saldo da un'altra transazione, lock: il controllo usa il saldo nuovo; il persistence context non contiene `Account` prima del lock. |
-| RC-04 | Il client ripete la richiesta dopo un timeout. | Due trasferimenti per una sola intenzione. | Chiave di idempotenza con risposta salvata. | Stessa richiesta due volte in sequenza: un solo trasferimento, corpo identico. |
-| RC-05 | Due richieste con la stessa chiave arrivano insieme. | Entrambe superano il controllo "chiave non vista" ed eseguono. | Lock consultivo della chiave: la seconda attende l'esito della prima; chiave primaria come ultima difesa. | 20 richieste identiche in parallelo: un solo trasferimento, 19 replay identici. |
-| RC-06 | Un operatore blocca un conto mentre parte un bonifico. | Il bonifico controlla lo stato "attivo" e viene registrato dopo il blocco. | Blocco e bonifico prendono lo stesso lock; lo stato si controlla sotto lock. | Blocco e bonifico in ordine forzato: il bonifico o precede il blocco o è rifiutato. |
-| RC-07 | Due operatori stornano lo stesso trasferimento. | Due storni: il denaro torna indietro due volte. | Indice univoco parziale su `reverses_transfer_id`. | Due storni in parallelo: uno riesce, l'altro riceve `TRANSFER_ALREADY_REVERSED`. |
-| RC-08 | Due aperture di conto per lo stesso utente con 4 conti. | Entrambe contano 4 e inseriscono: 6 conti. È un caso di *write skew*: nessuna riga in comune viene modificata, quindi nessun lock di riga interviene. | Lock consultivo transazionale sull'utente prima del conteggio. | Aperture parallele: al più 5 conti. |
-| RC-09 | Due registrazioni con la stessa email. | Due utenti con la stessa email. | Indice univoco; la violazione diventa `EMAIL_ALREADY_REGISTERED`. | Registrazioni parallele: un solo utente. |
-| RC-10 | Due conti ricevono lo stesso numero generato. | Numero di conto duplicato. | Vincolo di unicità; nuova generazione in caso di collisione. | Test con generatore forzato a collidere. |
-| RC-11 | Lo stesso refresh token usato due volte insieme (due schede). | Due nuovi token dalla stessa origine, oppure una revoca ingiustificata. | Consumo con `UPDATE` condizionale: vince una sola richiesta. La perdente, entro 10 secondi, riceve `401 REFRESH_TOKEN_ROTATED` senza revoca e senza `Set-Cookie`, e riprova una volta. Coordinamento tra schede: [DI-18](DESIGN_ISSUES.md#di-18--rinnovo-della-sessione-tra-più-schede). | Rinnovi paralleli: un solo nuovo token; famiglia ancora valida; nessun cookie cancellato. |
-| RC-12 | Tentativi di accesso falliti in parallelo. | "Leggi, incrementa, scrivi" perde incrementi: il blocco non scatta. | `UPDATE … SET failed_login_count = failed_login_count + 1`, confermato anche se la risposta è `401`. | Tentativi paralleli: il contatore è esatto, letto da una nuova connessione. |
-| RC-13 | Lo stesso budget modificato da due schede. | La seconda modifica sovrascrive la prima senza che l'utente lo sappia. | Colonna di versione; la seconda riceve `CONCURRENT_MODIFICATION`. | Due modifiche con la stessa versione. |
-| RC-14 | Due creazioni dello stesso budget. | Due budget per la stessa categoria. | Vincolo di unicità. | Creazioni parallele. |
-| RC-15 | Due worker (o due istanze) prelevano la stessa consegna. | Il consumatore gira due volte. | Ogni consegna acquisita con `FOR UPDATE SKIP LOCKED` nella stessa transazione che la elabora e la completa ([DI-21](DESIGN_ISSUES.md#di-21--protocollo-del-worker-delloutbox)). | Due worker su una coda piena: ogni consegna elaborata una volta. |
-| RC-16 | Il worker si ferma a metà di una consegna. | Effetto applicato ma consegna non marcata (duplicato al riavvio), o il contrario (evento perso). | Effetto e marcatura nella stessa transazione. | Arresto reale del processo dopo l'effetto: nessun effetto residuo, consegna ancora in attesa. |
-| RC-17 | Due movimenti concorrenti fanno superare insieme una soglia di budget. | Ciascuna transazione non vede la spesa dell'altra: nessun avviso (oppure due). | Lock sulla riga del budget prima del ricalcolo; chiave primaria di `budget_alert` contro i duplicati ([DI-26](DESIGN_ISSUES.md#di-26--avvisi-di-budget-mancanti)). | Sequenza forzata 70 + 6 + 6 con soglia 80: esattamente un avviso. |
-| RC-18 | Un evento viene riconsegnato. | Notifica o movimento duplicati. | Vincoli di unicità su identificativo dell'evento o della registrazione. | Consegna dello stesso evento due volte. |
-| RC-19 | Un lavoro pianificato parte su due istanze. | Doppia riconciliazione, pulizie sovrapposte. | Lock consultivo: la seconda istanza rinuncia. | Avvio contemporaneo su due contesti applicativi. |
-| RC-20 | Arrivano nuovi movimenti mentre l'utente scorre l'estratto. | Con paginazione a offset: righe duplicate o saltate. | Paginazione per progressivo: "i movimenti con progressivo minore di X" è un insieme stabile. | Inserimenti tra una pagina e l'altra. |
-| RC-21 | La riconciliazione legge mentre i trasferimenti vengono confermati. | Falsi scostamenti tra una query e la successiva. | Transazione `REPEATABLE READ` di sola lettura. | Riconciliazione durante un carico di trasferimenti. |
-| RC-22 | La ricostruzione della proiezione gira mentre arrivano nuovi eventi. | Movimenti duplicati o mancanti; righe errate che restano. | Ricostruzione con consumatore in pausa, distinta dal backfill ([DI-27](DESIGN_ISSUES.md#di-27--ricostruzione-e-backfill-della-proiezione)). | Riga mancante, errata ed estranea con eventi pendenti: proiezione uguale a quella attesa. |
-| RC-23 | Un rinnovo ruota la sessione mentre un'altra richiesta la revoca. | La revoca aggiorna le righe che vede; il successore inserito dopo sfugge e resta valido. | Revoca sulla sola riga della famiglia; il rinnovo legge famiglia e utente con `FOR SHARE` prima di emettere; validità ricontrollata a ogni uso. | Ordine forzato in entrambi i sensi: nessun token valido dopo la revoca confermata. |
-| RC-24 | Un accesso è in corso mentre la password cambia o l'utente viene disabilitato. | La verifica Argon2 usa il vecchio hash; la sessione nasce dopo il cambio. | Nella transazione di accesso, `SELECT … FOR SHARE` sull'utente e confronto di hash, versione di sicurezza e stato con quelli verificati. | Cambio password tra verifica e transazione: accesso respinto. |
-| RC-25 | Il client verifica un esito incerto mentre la richiesta originale è ancora in elaborazione. | La verifica risponde "non trovato", l'utente rifà il bonifico, poi l'originale viene confermato: due pagamenti. | La verifica tenta il lock consultivo della chiave: se è occupato risponde `IN_PROGRESS`; "non trovato" diventa conclusivo solo dopo la finestra di assestamento (sezione 10.3). | Lock della chiave tenuto dal test: la verifica risponde `IN_PROGRESS`; dopo il commit, `COMPLETED`. |
-| RC-26 | Due esecuzioni del seed insieme, o un riavvio a metà. | Fondi iniziali accreditati due volte; la riconciliazione passa, perché anche `WORLD` è addebitato due volte. | Passi idempotenti per chiave naturale, ognuno nella propria transazione e protetto dagli stessi lock delle operazioni ordinarie; deposito iniziale con la precondizione "progressivo del conto uguale a zero", controllata sotto il lock del conto. | Due seed simultanei; arresto dopo ogni passo e ripetizione; totali dei saldi uguali a quelli attesi. |
-| RC-27 | Un worker registra il fallimento di una consegna che un altro worker ha già completato. | Una consegna `DONE` torna `PENDING`. | Registrazione del fallimento con `UPDATE` condizionale su stato e tentativi attesi ([DI-21](DESIGN_ISSUES.md#di-21--protocollo-del-worker-delloutbox)). | Worker A fermo dopo il rollback, B completa, A riprende: resta `DONE`. |
+| RC-01 | Two simultaneous transfers from the same account. | Both read the same balance and spend it: negative balance or lost update. | Row lock before reading the balance; `CHECK` on the minimum. | N threads, amounts exceeding the balance: only the expected number succeeds. |
+| RC-02 | A→B and B→A at the same instant. | Each transaction holds one account and waits for the other: deadlock. | Locks in a deterministic order. | Crossed transfers in parallel, many iterations, no `40P01` error. |
+| RC-03 | The account enters the persistence context before the lock. | The locking query returns the instance already present without reloading it: the funds check uses a stale balance. | Preliminary reads only with projections; lock acquired by the loading query. | Resolution, balance changed by another transaction, lock: the check uses the new balance; the persistence context contains no `Account` before the lock. |
+| RC-04 | The client repeats the request after a timeout. | Two transfers for a single intention. | Idempotency key with saved response. | Same request twice in sequence: a single transfer, identical body. |
+| RC-05 | Two requests with the same key arrive together. | Both pass the "key not seen" check and execute. | Advisory lock on the key: the second waits for the outcome of the first; primary key as the last line of defence. | 20 identical requests in parallel: a single transfer, 19 identical replays. |
+| RC-06 | An operator freezes an account while a transfer starts. | The transfer checks the "active" status and is posted after the freeze. | Freeze and transfer take the same lock; the status is checked under the lock. | Freeze and transfer in a forced order: the transfer either precedes the freeze or is rejected. |
+| RC-07 | Two operators reverse the same transfer. | Two reversals: the money goes back twice. | Partial unique index on `reverses_transfer_id`. | Two reversals in parallel: one succeeds, the other gets `TRANSFER_ALREADY_REVERSED`. |
+| RC-08 | Two account openings for the same user with 4 accounts. | Both count 4 and insert: 6 accounts. It is a case of *write skew*: no common row is modified, so no row lock comes into play. | Transactional advisory lock on the user before the count. | Parallel openings: at most 5 accounts. |
+| RC-09 | Two sign-ups with the same email. | Two users with the same email. | Unique index; the violation becomes `EMAIL_ALREADY_REGISTERED`. | Parallel sign-ups: a single user. |
+| RC-10 | Two accounts receive the same generated number. | Duplicate account number. | Unique constraint; new generation on collision. | Test with a generator forced to collide. |
+| RC-11 | The same refresh token used twice at once (two tabs). | Two new tokens from the same origin, or an unjustified revocation. | Consumption with a conditional `UPDATE`: only one request wins. The loser, within 10 seconds, gets `401 REFRESH_TOKEN_ROTATED` without revocation and without `Set-Cookie`, and retries once. Coordination between tabs: [DI-18](DESIGN_ISSUES.md#di-18--session-renewal-across-several-tabs). | Parallel renewals: a single new token; family still valid; no cookie cleared. |
+| RC-12 | Failed login attempts in parallel. | "Read, increment, write" loses increments: the lockout does not trigger. | `UPDATE … SET failed_login_count = failed_login_count + 1`, committed even if the response is `401`. | Parallel attempts: the counter is exact, read from a new connection. |
+| RC-13 | The same budget modified from two tabs. | The second change overwrites the first without the user knowing. | Version column; the second gets `CONCURRENT_MODIFICATION`. | Two changes with the same version. |
+| RC-14 | Two creations of the same budget. | Two budgets for the same category. | Unique constraint. | Parallel creations. |
+| RC-15 | Two workers (or two instances) pick up the same delivery. | The consumer runs twice. | Each delivery acquired with `FOR UPDATE SKIP LOCKED` in the same transaction that processes and completes it ([DI-21](DESIGN_ISSUES.md#di-21--outbox-worker-protocol)). | Two workers on a full queue: each delivery processed once. |
+| RC-16 | The worker stops halfway through a delivery. | Effect applied but delivery not marked (duplicate on restart), or the opposite (event lost). | Effect and marking in the same transaction. | Real process stop after the effect: no residual effect, delivery still pending. |
+| RC-17 | Two concurrent movements cross a budget threshold together. | Each transaction does not see the other's spending: no alert (or two). | Lock on the budget row before the recomputation; primary key of `budget_alert` against duplicates ([DI-26](DESIGN_ISSUES.md#di-26--missing-budget-alerts)). | Forced sequence 70 + 6 + 6 with threshold 80: exactly one alert. |
+| RC-18 | An event is delivered again. | Duplicate notification or movement. | Unique constraints on the event or entry identifier. | Delivery of the same event twice. |
+| RC-19 | A scheduled job starts on two instances. | Double reconciliation, overlapping cleanups. | Advisory lock: the second instance gives up. | Simultaneous start on two application contexts. |
+| RC-20 | New movements arrive while the user scrolls the statement. | With offset pagination: duplicated or skipped rows. | Pagination by sequence number: "the movements with sequence number lower than X" is a stable set. | Inserts between one page and the next. |
+| RC-21 | The reconciliation reads while transfers are being committed. | False discrepancies between one query and the next. | Read-only `REPEATABLE READ` transaction. | Reconciliation during a load of transfers. |
+| RC-22 | The projection rebuild runs while new events arrive. | Duplicated or missing movements; wrong rows that remain. | Rebuild with the consumer paused, separate from the backfill ([DI-27](DESIGN_ISSUES.md#di-27--rebuild-and-backfill-of-the-projection)). | Missing, wrong and extraneous rows with pending events: projection equal to the expected one. |
+| RC-23 | A renewal rotates the session while another request revokes it. | The revocation updates the rows it sees; the successor inserted afterwards escapes and stays valid. | Revocation on the family row only; the renewal reads family and user with `FOR SHARE` before issuing; validity re-checked at every use. | Forced order in both directions: no valid token after the committed revocation. |
+| RC-24 | A login is in progress while the password changes or the user is disabled. | The Argon2 verification uses the old hash; the session is created after the change. | In the login transaction, `SELECT … FOR SHARE` on the user and comparison of hash, security version and status with those verified. | Password change between verification and transaction: login rejected. |
+| RC-25 | The client checks an uncertain outcome while the original request is still being processed. | The check answers "not found", the user repeats the transfer, then the original is committed: two payments. | The check tries the key's advisory lock: if it is taken it answers `IN_PROGRESS`; "not found" becomes conclusive only after the settling window (section 10.3). | Key lock held by the test: the check answers `IN_PROGRESS`; after the commit, `COMPLETED`. |
+| RC-26 | Two runs of the seed at once, or a restart halfway. | Initial funds credited twice; the reconciliation passes, because `WORLD` is also debited twice. | Steps idempotent by natural key, each in its own transaction and protected by the same locks as ordinary operations; initial deposit with the precondition "account sequence number equal to zero", checked under the account's lock. | Two simultaneous seeds; stop after each step and repeat; balance totals equal to the expected ones. |
+| RC-27 | A worker records the failure of a delivery that another worker has already completed. | A `DONE` delivery goes back to `PENDING`. | Failure recorded with a conditional `UPDATE` on the expected status and attempts ([DI-21](DESIGN_ISSUES.md#di-21--outbox-worker-protocol)). | Worker A stopped after the rollback, B completes, A resumes: it stays `DONE`. |
 
-**Come si provano.** I test di concorrenza non si affidano solo a partenze simultanee ripetute: forzano l'ordine degli eventi tenendo un lock con la connessione del test e osservando in `pg_stat_activity` che l'altra transazione sia in attesa. In questo modo l'interleaving pericoloso avviene a ogni esecuzione, senza aggiungere ganci al codice di produzione. Dettagli in [ADR-0013](adr/0013-test-con-postgresql-reale.md).
+**How they are proven.** The concurrency tests do not rely only on repeated simultaneous starts: they force the order of events by holding a lock with the test's connection and observing in `pg_stat_activity` that the other transaction is waiting. This way the dangerous interleaving happens on every run, without adding hooks to the production code. Details in [ADR-0013](adr/0013-test-con-postgresql-reale.md).
 
-RC-08 merita attenzione perché è il caso meno intuitivo. Un lock di riga protegge righe che esistono; qui la regola riguarda un insieme di righe ("quante ne ha questo utente") e il conflitto nasce da righe che ancora non esistono. Le soluzioni sono: serializzare con un lock su qualcosa che rappresenti l'insieme (scelta fatta, con un lock consultivo), oppure usare `SERIALIZABLE`. Una collisione tra chiavi di lock consultivo di utenti diversi causa solo un'attesa in più, mai un errore.
+RC-08 deserves attention because it is the least intuitive case. A row lock protects rows that exist; here the rule concerns a set of rows ("how many this user has") and the conflict comes from rows that do not exist yet. The solutions are: serialise with a lock on something that represents the set (the choice made, with an advisory lock), or use `SERIALIZABLE`. A collision between advisory lock keys of different users causes only an extra wait, never an error.
 
-## 10. Richieste duplicate, retry ed esiti incerti
+## 10. Duplicate requests, retries and uncertain outcomes
 
-### 10.1 Semantica dell'idempotenza
+### 10.1 Idempotency semantics
 
-La chiave è obbligatoria sulle operazioni che creano trasferimenti o conti. Il client la genera quando l'utente conferma un'intenzione (un UUID casuale, senza alcun contenuto dell'operazione) e la riusa per tutti i tentativi di quella stessa intenzione.
+The key is mandatory on the operations that create transfers or accounts. The client generates it when the user confirms an intention (a random UUID, without any content of the operation) and reuses it for all the attempts of that same intention.
 
-Regole normative:
+Normative rules:
 
-1. **Ambito.** La chiave vale per la coppia (utente, chiave). La stessa stringa usata da due utenti sono due chiavi diverse.
-2. **Finestra.** Il server onora una chiave per **almeno 24 ore** dalla prima esecuzione riuscita. Dopo la scadenza la pulizia può rimuoverla in qualunque momento; finché non è rimossa continua a essere onorata. I client devono contare solo sulle 24 ore.
-3. **Che cosa si riproduce.** Solo le esecuzioni **riuscite** (`2xx`). Il replay restituisce lo stesso codice, gli stessi header salvati (oggi `Location`) e **lo stesso corpo, byte per byte**, più l'header `Idempotent-Replayed: true`. `X-Request-Id` e `Date` sono quelli della nuova richiesta.
-4. **Che cosa non si riproduce.** Un errore (`4xx` o `5xx`) non consuma la chiave: la stessa chiave riprovata più tardi esegue di nuovo l'operazione, che può riuscire, per esempio dopo un accredito.
-5. **Corrispondenza.** L'impronta è lo SHA-256 della forma canonica del comando, calcolata dopo l'applicazione dei valori predefiniti: operazione, conto ordinante, numero del beneficiario normalizzato, importo in unità minori, valuta, causale, categoria. Due JSON equivalenti con spazi o ordine diversi sono la stessa richiesta. Stessa chiave con impronta o operazione diversa: `422 IDEMPOTENCY_KEY_REUSED`.
-6. **Concorrenza.** Una richiesta con una chiave in elaborazione attende l'esito della prima; oltre il tempo massimo di attesa riceve `409 IDEMPOTENCY_IN_PROGRESS`.
+1. **Scope.** The key applies to the pair (user, key). The same string used by two users is two different keys.
+2. **Window.** The server honours a key for **at least 24 hours** from the first successful execution. After expiry the cleanup can remove it at any time; until it is removed it keeps being honoured. Clients must rely only on the 24 hours.
+3. **What is replayed.** Only **successful** executions (`2xx`). The replay returns the same status code, the same saved headers (today `Location`) and **the same body, byte for byte**, plus the header `Idempotent-Replayed: true`. `X-Request-Id` and `Date` are those of the new request.
+4. **What is not replayed.** An error (`4xx` or `5xx`) does not consume the key: the same key retried later executes the operation again, which may succeed, for example after a credit.
+5. **Matching.** The fingerprint is the SHA-256 of the canonical form of the command, computed after applying the default values: operation, payer account, normalised payee number, amount in minor units, currency, description, category. Two equivalent JSON documents with different whitespace or order are the same request. Same key with a different fingerprint or operation: `422 IDEMPOTENCY_KEY_REUSED`.
+6. **Concurrency.** A request with a key being processed waits for the outcome of the first; beyond the maximum wait it gets `409 IDEMPOTENCY_IN_PROGRESS`.
 
-| Situazione | Risposta |
+| Situation | Response |
 |---|---|
-| Prima richiesta con questa chiave. | Esecuzione normale. |
-| Stessa chiave e impronta, esecuzione precedente riuscita. | Risposta salvata, identica, con `Idempotent-Replayed: true`. |
-| Stessa chiave, impronta o operazione diversa. | `422 IDEMPOTENCY_KEY_REUSED`. |
-| Stessa chiave, esecuzione precedente in corso. | Attesa; oltre il limite `409 IDEMPOTENCY_IN_PROGRESS` con `Retry-After`. |
-| Stessa chiave, esecuzione precedente fallita. | Nuova esecuzione. |
-| Chiave assente o malformata. | `400 IDEMPOTENCY_KEY_MISSING`. |
-| Chiave scaduta ma non ancora rimossa. | Come una chiave valida. |
-| Chiave già rimossa dalla pulizia. | Nuova esecuzione. |
+| First request with this key. | Normal execution. |
+| Same key and fingerprint, previous execution succeeded. | Saved response, identical, with `Idempotent-Replayed: true`. |
+| Same key, different fingerprint or operation. | `422 IDEMPOTENCY_KEY_REUSED`. |
+| Same key, previous execution in progress. | Wait; beyond the limit `409 IDEMPOTENCY_IN_PROGRESS` with `Retry-After`. |
+| Same key, previous execution failed. | New execution. |
+| Key missing or malformed. | `400 IDEMPOTENCY_KEY_MISSING`. |
+| Key expired but not yet removed. | Like a valid key. |
+| Key already removed by the cleanup. | New execution. |
 
-### 10.2 Meccanismo
+### 10.2 Mechanism
 
-- Il servizio applicativo, dentro la transazione dell'operazione, acquisisce il **lock consultivo transazionale** derivato dalla coppia (utente, chiave) con `pg_advisory_xact_lock`. Il lock si libera da solo al commit o al rollback.
-- Ottenuto il lock, nessun'altra transazione con la stessa chiave è in corso. Se esiste una riga confermata, si confronta l'impronta e si restituisce la risposta salvata; altrimenti si inserisce la riga. La chiave primaria resta l'ultima difesa.
-- Al termine dell'operazione il servizio serializza la risposta e la salva nella riga (passo 8 della sezione 6.3). Il controller invia **sempre** il corpo salvato, anche alla prima esecuzione: così prima risposta e replay sono identici per costruzione, non per coincidenza della serializzazione.
-- Una collisione tra lock consultivi di chiavi diverse produce solo un'attesa in più o, nella verifica, un `IN_PROGRESS` prudente. Non produce mai un effetto doppio.
+- The application service, inside the operation's transaction, acquires the **transactional advisory lock** derived from the pair (user, key) with `pg_advisory_xact_lock`. The lock is released by itself at commit or rollback.
+- Once the lock is obtained, no other transaction with the same key is in progress. If a committed row exists, the fingerprint is compared and the saved response is returned; otherwise the row is inserted. The primary key remains the last line of defence.
+- At the end of the operation the service serialises the response and saves it in the row (step 8 of section 6.3). The controller **always** sends the saved body, even on the first execution: this way first response and replay are identical by construction, not by a coincidence of serialisation.
+- A collision between advisory locks of different keys produces only an extra wait or, in the check, a cautious `IN_PROGRESS`. It never produces a double effect.
 
-L'idempotenza vive nel servizio applicativo e non in un filtro HTTP: un filtro gira fuori dalla transazione aperta dal servizio, quindi chiave ed effetto finirebbero in transazioni diverse. Dettagli in [ADR-0006](adr/0006-idempotenza.md).
+Idempotency lives in the application service and not in an HTTP filter: a filter runs outside the transaction opened by the service, so key and effect would end up in different transactions. Details in [ADR-0006](adr/0006-idempotenza.md).
 
-### 10.3 Verifica di un esito incerto
+### 10.3 Checking an uncertain outcome
 
-`GET /idempotency-keys/{key}` permette al client di sapere che cosa è successo a un'operazione senza ripeterla. Il server:
+`GET /idempotency-keys/{key}` lets the client know what happened to an operation without repeating it. The server:
 
-1. apre una transazione di sola lettura e tenta il lock consultivo della chiave, attendendo al più 2 secondi;
-2. se non lo ottiene, risponde **`IN_PROGRESS`**: una richiesta con quella chiave è in elaborazione;
-3. se lo ottiene e trova la riga, risponde **`COMPLETED`** con la risposta salvata;
-4. se lo ottiene e non trova la riga, risponde **`404 IDEMPOTENCY_KEY_NOT_FOUND`**: in questo momento non esiste un'esecuzione riuscita né in corso.
+1. opens a read-only transaction and tries the key's advisory lock, waiting at most 2 seconds;
+2. if it does not obtain it, answers **`IN_PROGRESS`**: a request with that key is being processed;
+3. if it obtains it and finds the row, answers **`COMPLETED`** with the saved response;
+4. if it obtains it and does not find the row, answers **`404 IDEMPOTENCY_KEY_NOT_FOUND`**: at this moment there is neither a successful nor an in-progress execution.
 
-**Quando "non trovato" è conclusivo.** Una richiesta può essere ancora in viaggio verso il server quando il client la verifica. Il tempo massimo lato server (circa 7 secondi) e i timeout del proxy (sezione 10.3 dell'[architettura](SOFTWARE_ARCHITECTURE.md#103-tempi-massimi)) limitano questo intervallo. Il client considera quindi "non trovato" conclusivo solo dopo una **finestra di assestamento di 60 secondi** dall'invio originale, cioè ben oltre il tempo massimo in cui una richiesta già inviata può ancora essere eseguita. Prima di allora "non trovato" significa "non ancora osservabile".
+**When "not found" is conclusive.** A request can still be on its way to the server when the client checks it. The server-side maximum time (about 7 seconds) and the proxy timeouts (section 10.3 of the [architecture](SOFTWARE_ARCHITECTURE.md#103-timeouts)) bound this interval. The client therefore considers "not found" conclusive only after a **settling window of 60 seconds** from the original submission, that is well beyond the maximum time in which a request already sent can still be executed. Before then, "not found" means "not yet observable".
 
-Il comportamento del client per ogni esito è normato nella [specifica API](API_SPECIFICATION.md#8-idempotenza-ed-esiti-incerti).
+The client's behaviour for each outcome is specified in the [API specification](API_SPECIFICATION.md#8-idempotency-and-uncertain-outcomes).
 
-### 10.4 Politiche di retry
+### 10.4 Retry policies
 
-| Chi | Quando ritenta | Come |
+| Who | When it retries | How |
 |---|---|---|
-| Frontend, operazioni con chiave, nella stessa pagina | Errore di rete, timeout, `503`, `409 IDEMPOTENCY_IN_PROGRESS`. | Stessa chiave, al più 3 tentativi, attesa crescente con variazione casuale. Poi passa allo stato "esito da verificare". |
-| Frontend, dopo un ricaricamento | Mai in automatico. | Solo verifica dell'esito; una nuova esecuzione richiede una nuova conferma dell'utente. |
-| Frontend, letture | Errore di rete, `5xx`. | Politica predefinita di TanStack Query. |
-| Frontend, altri errori `4xx` | Mai. | L'errore viene mostrato all'utente. |
-| Backend, transazione vittima di deadlock | Una sola volta. | Il retry avvolge la transazione dall'esterno: ritentare dall'interno di una transazione già fallita non è possibile. |
-| Worker dell'outbox | A ogni errore del consumatore. | Attesa `min(2^tentativi secondi, 5 minuti)` con variazione casuale; dopo 10 tentativi la consegna passa a `DEAD`. |
+| Front end, operations with a key, on the same page | Network error, timeout, `503`, `409 IDEMPOTENCY_IN_PROGRESS`. | Same key, at most 3 attempts, increasing wait with random jitter. Then it moves to the "outcome to be checked" state. |
+| Front end, after a reload | Never automatically. | Only the outcome check; a new execution requires a new confirmation from the user. |
+| Front end, reads | Network error, `5xx`. | Default TanStack Query policy. |
+| Front end, other `4xx` errors | Never. | The error is shown to the user. |
+| Backend, deadlock victim transaction | Once only. | The retry wraps the transaction from the outside: retrying from inside a transaction that has already failed is not possible. |
+| Outbox worker | On every consumer error. | Wait `min(2^attempts seconds, 5 minutes)` with random jitter; after 10 attempts the delivery moves to `DEAD`. |
 
-Il backend non ritenta mai da solo gli errori di business né il superamento dei tempi massimi: restituisce l'errore e lascia la decisione al client, che ha la chiave di idempotenza per farlo senza rischi.
+The backend never retries business errors or exceeded time limits on its own: it returns the error and leaves the decision to the client, which has the idempotency key to do it safely.
 
-### 10.5 Limiti dichiarati
+### 10.5 Stated limits
 
-- La garanzia è "al più un'esecuzione riuscita per chiave, entro la finestra". Oltre le 24 ore la protezione dipende da quando la pulizia rimuove la chiave: il client non deve riusare chiavi né affidarsi alla verifica oltre quel limite.
-- Il meccanismo funziona perché l'intera operazione è una transazione sul database. Un'operazione con effetti esterni (una chiamata a un altro sistema) richiederebbe di registrare la chiave prima e l'esito dopo, con uno stato intermedio da gestire.
-- La verifica non può distinguere "mai arrivata" da "ancora in viaggio" prima della finestra di assestamento: per questo, entro quella finestra, non autorizza nuove esecuzioni.
+- The guarantee is "at most one successful execution per key, within the window". Beyond 24 hours the protection depends on when the cleanup removes the key: the client must not reuse keys or rely on the check beyond that limit.
+- The mechanism works because the whole operation is a database transaction. An operation with external effects (a call to another system) would require recording the key before and the outcome after, with an intermediate state to manage.
+- Before the settling window, the check cannot distinguish "never arrived" from "still on its way": for this reason, within that window, it does not authorise new executions.
 
-## 11. Cicli di vita
+## 11. Lifecycles
 
-**Conto**
+**Account**
 
-| Da | A | Chi | Condizione |
+| From | To | Who | Condition |
 |---|---|---|---|
-| — | `ACTIVE` | Cliente | Apertura; meno di 5 conti. |
-| `ACTIVE` | `FROZEN` | Operatore | Motivazione obbligatoria. |
-| `FROZEN` | `ACTIVE` | Operatore | Motivazione obbligatoria. |
-| `ACTIVE` | `CLOSED` | Cliente (fuori dalla v1) | Saldo zero. Stato finale. |
+| — | `ACTIVE` | Customer | Opening; fewer than 5 accounts. |
+| `ACTIVE` | `FROZEN` | Operator | Reason required. |
+| `FROZEN` | `ACTIVE` | Operator | Reason required. |
+| `ACTIVE` | `CLOSED` | Customer (outside v1) | Zero balance. Final state. |
 
-Su un conto `FROZEN` restano possibili le operazioni dell'operatore (deposito, prelievo, storno): servono proprio a sistemare le situazioni che hanno portato al blocco. Per questo il blocco di un conto **non** protegge dalle azioni di un operatore il cui accesso è stato revocato: la protezione per quel caso è in [DI-19](DESIGN_ISSUES.md#di-19--verifica-corrente-delle-autorizzazioni).
+On a `FROZEN` account the operator's operations (deposit, withdrawal, reversal) remain possible: they serve precisely to fix the situations that led to the freeze. For this reason freezing an account does **not** protect against the actions of an operator whose access has been revoked: the protection for that case is in [DI-19](DESIGN_ISSUES.md#di-19--current-check-of-authorisations).
 
-**Utente.** `ACTIVE` ⇄ `DISABLED`, a opera dell'amministratore. Il blocco temporaneo per tentativi falliti non è uno stato: è la presenza di `locked_until` nel futuro. Ogni cambio di password, di stato o di ruoli incrementa `security_version`. Un utente non viene mai cancellato.
+**User.** `ACTIVE` ⇄ `DISABLED`, by the administrator. The temporary lockout for failed attempts is not a state: it is the presence of `locked_until` in the future. Every change of password, status or roles increments `security_version`. A user is never deleted.
 
-**Famiglia di sessione.** Attiva → revocata (uscita, riuso rilevato, intervento dell'amministratore) oppure superata (versione di sicurezza dell'utente cambiata) oppure scaduta (30 giorni). Uno stato diverso da "attiva" è definitivo.
+**Session family.** Active → revoked (logout, detected reuse, administrator intervention) or superseded (user's security version changed) or expired (30 days). A state other than "active" is final.
 
-**Refresh token.** Valido → consumato (rinnovo) oppure scaduto. Un token consumato presentato di nuovo entro 10 secondi è una collisione tollerata; oltre, è un riuso e revoca la famiglia.
+**Refresh token.** Valid → consumed (renewal) or expired. A consumed token presented again within 10 seconds is a tolerated collision; beyond that, it is a reuse and revokes the family.
 
-**Consegna dell'outbox.** `PENDING` → `DONE`; `PENDING` → `PENDING` con tentativo in più; dopo 10 tentativi `DEAD`; da `DEAD` a `PENDING` solo con retry manuale dell'amministratore.
+**Outbox delivery.** `PENDING` → `DONE`; `PENDING` → `PENDING` with one more attempt; after 10 attempts `DEAD`; from `DEAD` to `PENDING` only with a manual retry by the administrator.
 
-## 12. Tempo e fusi orari
+## 12. Time and time zones
 
-- Ogni istante è salvato come `timestamptz` e trattato in Java come `Instant`, in UTC.
-- L'ora corrente viene da un `Clock` iniettato, mai da chiamate statiche: i test controllano il tempo.
-- `posted_at` è assegnato dall'applicazione. L'ordine dei movimenti di un conto non dipende dagli orologi delle istanze: lo stabilisce `account_seq`.
-- Le regole che dipendono dal calendario (mese di un budget, giorno contabile di un movimento) usano un fuso di riferimento configurato, `Europe/Rome`. Un movimento delle 23:30 UTC del 31 ottobre appartiene a novembre.
-- Il simulatore può registrare trasferimenti con `posted_at` nel passato, per costruire uno storico. È una possibilità dell'API interna del ledger, non esposta via REST, ed è ammessa solo su conti senza movimenti e in ordine cronologico, così progressivo e data restano allineati.
-- Le finestre lato client (assestamento, 23 ore) si misurano con l'orologio del browser, sia per l'inizio sia per la fine: la differenza non dipende dallo scarto tra orologio del client e del server.
+- Every instant is stored as `timestamptz` and handled in Java as `Instant`, in UTC.
+- The current time comes from an injected `Clock`, never from static calls: the tests control time.
+- `posted_at` is assigned by the application. The order of an account's movements does not depend on the instances' clocks: it is set by `account_seq`.
+- The rules that depend on the calendar (month of a budget, booking day of a movement) use a configured reference time zone, `Europe/Rome`. A movement at 23:30 UTC on 31 October belongs to November.
+- The simulator can post transfers with `posted_at` in the past, to build a history. It is a capability of the ledger's internal API, not exposed over REST, and is allowed only on accounts without movements and in chronological order, so that sequence number and date stay aligned.
+- Client-side windows (settling, 23 hours) are measured with the browser's clock, both for the start and for the end: the difference does not depend on the skew between client and server clocks.
 
-## 13. Conservazione dei dati
+## 13. Data retention
 
-| Dato | Conservazione | Pulizia |
+| Data | Retention | Cleanup |
 |---|---|---|
-| Trasferimenti, registrazioni, audit | Illimitata. | Nessuna. |
-| Chiavi di idempotenza con risposta salvata | Almeno 24 ore. | Lavoro pianificato, solo dopo `expires_at`. |
-| Operazioni da verificare nel browser | Al più 23 ore, poi solo rimando all'estratto. | Il client stesso. |
-| Eventi e consegne `DONE` | 7 giorni. | Lavoro pianificato. |
-| Consegne `DEAD` | Finché non vengono gestite. | Manuale. |
-| Famiglie di sessione e refresh token scaduti, revocati o superati | 30 giorni dopo la fine. | Lavoro pianificato. |
-| Notifiche | Illimitata nella v1. | Nessuna. |
-| Proiezione analytics | Ricostruibile dal ledger in ogni momento. | Ricostruzione su richiesta. |
+| Transfers, entries, audit | Unlimited. | None. |
+| Idempotency keys with saved response | At least 24 hours. | Scheduled job, only after `expires_at`. |
+| Operations to be checked in the browser | At most 23 hours, then only a pointer to the statement. | The client itself. |
+| `DONE` events and deliveries | 7 days. | Scheduled job. |
+| `DEAD` deliveries | Until they are handled. | Manual. |
+| Expired, revoked or superseded session families and refresh tokens | 30 days after the end. | Scheduled job. |
+| Notifications | Unlimited in v1. | None. |
+| Analytics projection | Rebuildable from the ledger at any time. | Rebuild on request. |
 
-## 14. Punti da decidere con le misure o durante l'implementazione
+## 14. Points to decide with measurements or during implementation
 
-Questi punti restano aperti di proposito: deciderli ora significherebbe indovinare.
+These points are left open on purpose: deciding them now would mean guessing.
 
-| Punto | Come e quando si decide |
+| Point | How and when it is decided |
 |---|---|
-| Meccanismo che impone il limite di durata della transazione (`SET LOCAL` di `statement_timeout`, `lock_timeout`, `transaction_timeout`, oppure il timeout di `@Transactional`). | Test in M1. |
-| Forma esatta del lock emesso da Hibernate (`FOR UPDATE` o `FOR NO KEY UPDATE`). | Osservazione del SQL generato in M1. |
-| Ordine degli `INSERT` di Hibernate rispetto alla chiave esterna non differita da `ledger_entry` a `transfer`. | Test in M1; se serve, chiave esterna differibile. |
-| Generatore di UUID versione 7 (supporto di Hibernate o utilità interna). | Verifica in M1. |
-| Indice aggiuntivo su `ledger_entry (account_id, posted_at)` o per direzione, per l'estratto filtrato. | Piani di esecuzione con distribuzioni sbilanciate in M10 ([DI-30](DESIGN_ISSUES.md#di-30--prestazioni-dellestratto-filtrato)). |
-| Tabella di riepilogo mensile per l'analytics. | Tempi delle query di andamento su 24 mesi sul dataset di volume. |
-| Costo del trigger differito con caricamenti massivi. | Misura in M10. |
-| Partizionamento di `ledger_entry`. | Solo se le misure mostrano un degrado; le implicazioni sui vincoli di unicità vanno valutate allora. |
-| Dimensione del pool di connessioni, limiti di concorrenza e tempi massimi. | Esperimenti di carico ([DI-23](DESIGN_ISSUES.md#di-23--contesa-sul-pool-e-limiti-di-concorrenza)). |
+| Mechanism that enforces the transaction duration limit (`SET LOCAL` of `statement_timeout`, `lock_timeout`, `transaction_timeout`, or the `@Transactional` timeout). | Test in M1. |
+| Exact form of the lock issued by Hibernate (`FOR UPDATE` or `FOR NO KEY UPDATE`). | Observation of the generated SQL in M1. |
+| Order of Hibernate's `INSERT`s with respect to the non-deferred foreign key from `ledger_entry` to `transfer`. | Test in M1; if needed, a deferrable foreign key. |
+| UUID version 7 generator (Hibernate support or internal utility). | Check in M1. |
+| Additional index on `ledger_entry (account_id, posted_at)` or by direction, for the filtered statement. | Execution plans with skewed distributions in M10 ([DI-30](DESIGN_ISSUES.md#di-30--performance-of-the-filtered-statement)). |
+| Monthly summary table for analytics. | Times of the trend queries over 24 months on the volume dataset. |
+| Cost of the deferred trigger with bulk loads. | Measurement in M10. |
+| Partitioning of `ledger_entry`. | Only if the measurements show a degradation; the implications for unique constraints are to be assessed then. |
+| Size of the connection pool, concurrency limits and maximum times. | Load experiments ([DI-23](DESIGN_ISSUES.md#di-23--pool-contention-and-concurrency-limits)). |
 
-## 15. Eventi
+## 15. Events
 
-Gli eventi interni viaggiano nell'outbox ([ADR-0007](adr/0007-transactional-outbox.md)). Il payload di un evento è un contratto tra il modulo che lo pubblica e i moduli che lo consumano ([DI-22](DESIGN_ISSUES.md#di-22--contratto-degli-eventi-interni)).
+Internal events travel through the outbox ([ADR-0007](adr/0007-transactional-outbox.md)). The payload of an event is a contract between the module that publishes it and the modules that consume it ([DI-22](DESIGN_ISSUES.md#di-22--contract-of-internal-events)).
 
-**Regole di evoluzione.**
+**Evolution rules.**
 
-- Dentro una versione sono ammesse solo aggiunte compatibili (un nuovo campo facoltativo).
-- Una modifica incompatibile (un campo rimosso, rinominato o con un altro significato) pubblica una **nuova versione** accanto alla precedente, finché esistono consumatori della vecchia.
-- I consumatori ignorano i campi che non conoscono.
-- Un evento porta identificativi e importi, **non nomi**: i dati personali restano in `identity`.
-- Non c'è garanzia di ordine tra eventi.
+- Within a version only compatible additions are allowed (a new optional field).
+- An incompatible change (a field removed, renamed or with a different meaning) publishes a **new version** alongside the previous one, as long as consumers of the old one exist.
+- Consumers ignore the fields they do not know.
+- An event carries identifiers and amounts, **not names**: personal data stays in `identity`.
+- There is no ordering guarantee between events.
 
-### 15.1 `TransferPosted`, versione 1
+### 15.1 `TransferPosted`, version 1
 
-Pubblicato dal ledger nella transazione che registra un trasferimento (`PostingService.write`). Classe: `io.github.gurmilansdev.bankingsim.ledger.TransferPosted`, API pubblica del modulo. `aggregate_type` = `TRANSFER`, `aggregate_id` = identificativo del trasferimento.
+Published by the ledger in the transaction that posts a transfer (`PostingService.write`). Class: `io.github.gurmilansdev.bankingsim.ledger.TransferPosted`, public API of the module. `aggregate_type` = `TRANSFER`, `aggregate_id` = identifier of the transfer.
 
 ```json
 {
@@ -696,15 +696,15 @@ Pubblicato dal ledger nella transazione che registra un trasferimento (`PostingS
 }
 ```
 
-| Campo | Note |
+| Field | Notes |
 |---|---|
 | `type` | `TRANSFER`, `DEPOSIT`, `WITHDRAWAL`, `REVERSAL`. |
-| `source`, `destination` | Conto addebitato e conto accreditato. `ownerUserId` è `null` per un conto di sistema. Un trasferimento con lo stesso intestatario ai due lati è un giroconto. |
-| `amountMinor` | Unità minori della valuta, sempre positivo. |
-| `category`, `description` | Facoltativi. |
-| `reversesTransferId` | Per uno storno, il trasferimento stornato; altrimenti `null`. |
-| `postedAt` | Istante in UTC, ISO-8601. |
-| `initiatedByUserId` | Chi ha disposto l'operazione; `null` per un'azione di sistema. |
-| `entries` | Le due registrazioni: identificativo (unico nel ledger), conto, direzione, progressivo sul conto. |
+| `source`, `destination` | Account debited and account credited. `ownerUserId` is `null` for a system account. A transfer with the same holder on both sides is an own-account transfer. |
+| `amountMinor` | Minor units of the currency, always positive. |
+| `category`, `description` | Optional. |
+| `reversesTransferId` | For a reversal, the reversed transfer; otherwise `null`. |
+| `postedAt` | Instant in UTC, ISO-8601. |
+| `initiatedByUserId` | Who ordered the operation; `null` for a system action. |
+| `entries` | The two entries: identifier (unique in the ledger), account, direction, sequence number on the account. |
 
-Il JSON di questa versione è fissato da un test, `LedgerEventsIT.aPostedTransferPublishesExactlyTheJsonOfVersionOne`: una modifica che lo rompe richiede una nuova versione.
+The JSON of this version is fixed by a test, `LedgerEventsIT.aPostedTransferPublishesExactlyTheJsonOfVersionOne`: a change that breaks it requires a new version.

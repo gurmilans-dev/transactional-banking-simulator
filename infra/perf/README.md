@@ -1,6 +1,6 @@
 # Load tests (M10)
 
-The scenarios behind the [performance report](../../docs/PERFORMANCE_REPORT.md) (in Italian), and how to
+The scenarios behind the [performance report](../../docs/PERFORMANCE_REPORT.md), and how to
 run them again.
 
 The load tests never touch the development database. They run against a database of their own, in a
