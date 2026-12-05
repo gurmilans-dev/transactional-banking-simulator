@@ -6,7 +6,7 @@ What a developer needs beyond the [quick start](../README.md#quick-start).
 
 | Profile | Use | Credentials | Logs |
 |---|---|---|---|
-| `local` | development without demo data | read from `infra/.env` | text, `DEBUG` for `com.flowbank` |
+| `local` | development without demo data | read from `infra/.env` | text, `DEBUG` for `io.github.gurmilansdev.bankingsim` |
 | `demo` | the demo: seeds the demo users and the generated history, then reconciles the ledger | environment variables only (`infra/scripts/run-demo-backend.sh` sets them from `infra/.env`) | JSON (Elastic Common Schema) |
 | `test` | integration tests | throwaway values of the test containers | text |
 | `perf` | load tests, on the marked load-test database only ([`infra/perf`](../infra/perf/README.md)) | throwaway values | JSON |
@@ -20,15 +20,16 @@ Everything listens on `127.0.0.1` only.
 
 | Port | What | Change with |
 |---|---|---|
-| 5173 | Vite dev server (front end) | `FLOWBANK_WEB_PORT`, plus `FLOWBANK_ALLOWED_ORIGIN` on the backend |
-| 8080 | backend API | `SERVER_PORT`; `FLOWBANK_API_URL` for the Vite proxy |
-| 8091 | backend management port: `health` and `prometheus` only | `FLOWBANK_MANAGEMENT_PORT` |
-| 5432 | PostgreSQL (development) | `FLOWBANK_DB_PORT` in `infra/.env` |
+| 5173 | Vite dev server (front end) | `BANKINGSIM_WEB_PORT`, plus `BANKINGSIM_ALLOWED_ORIGIN` on the backend |
+| 8080 | backend API | `SERVER_PORT`; `BANKINGSIM_API_URL` for the Vite proxy |
+| 8091 | backend management port: `health` and `prometheus` only | `BANKINGSIM_MANAGEMENT_PORT` |
+| 5432 | PostgreSQL (development) | `BANKINGSIM_DB_PORT` in `infra/.env` |
 | 9090, 3300 | Prometheus, Grafana (profile `observability`) | `infra/compose.yaml` |
 | 5442, 8083, 8093 | load-test database, backend, management | `infra/perf` |
 
-`FLOWBANK_SERVER_ADDRESS` and `FLOWBANK_MANAGEMENT_ADDRESS` change the bound address (for example
-`0.0.0.0` in a container). Never open the `demo` profile to a network: its password is public.
+`BANKINGSIM_SERVER_ADDRESS` and `BANKINGSIM_MANAGEMENT_ADDRESS` change the bound address (for example
+`0.0.0.0` in a container). The `demo` profile refuses a non-loopback address while it uses the
+published password; `BANKINGSIM_DEMO_PASSWORD` replaces it.
 
 ## Front end
 
@@ -45,6 +46,8 @@ Everything listens on `127.0.0.1` only.
   run Vitest from PowerShell or `cmd`: from Git Bash the drive letter may change case, Vitest loads
   its runner twice, and every suite fails with "Cannot read properties of undefined (reading
   'config')".
+- **Lint:** `npm run lint` (ESLint, with type information: `eslint.config.js`). CI runs it before the
+  type check.
 
 ## Observability
 
@@ -53,7 +56,7 @@ Everything listens on `127.0.0.1` only.
   `node infra/observability/grafana/generate-dashboards.mjs`. Change the generator and commit both
   files; Grafana cannot save over them.
 - **Grafana access.** Grafana is readable without signing in. Signing in as `admin` uses
-  `FLOWBANK_GRAFANA_ADMIN_PASSWORD` from `infra/.env`, or the development-only default written in
+  `BANKINGSIM_GRAFANA_ADMIN_PASSWORD` from `infra/.env`, or the development-only default written in
   `infra/compose.yaml`.
 - **Scrape targets.** Prometheus scrapes `host.docker.internal:8091` (stack `main`), `:8092` (stack
   `second`) and `:8093` (stack `perf`). A stack that is not running shows as DOWN; pick the stack in
@@ -62,12 +65,16 @@ Everything listens on `127.0.0.1` only.
   Queues and reconciliation results are read from the database.
 - **Linux.** Docker Desktop on Windows and macOS lets the containers reach a port bound to
   `127.0.0.1` on the host. On Linux this does not work: the management port must listen on an address
-  of the Docker bridge (`FLOWBANK_MANAGEMENT_ADDRESS`). This has not been tried.
+  of the Docker bridge (`BANKINGSIM_MANAGEMENT_ADDRESS`). This has not been tried.
 
 ## Backend build
 
 - `./mvnw test` runs the unit and architecture tests, without Docker. `./mvnw verify` adds the
   integration tests, which need Docker for Testcontainers.
+- The compiler checks every build: all `javac` lint warnings except `try`, and
+  [Error Prone](https://errorprone.info/). A warning fails the build. Error Prone runs inside `javac`,
+  so `backend/.mvn/jvm.config` opens the compiler's internal packages to it. If you need it, a
+  suppression goes on the declaration, as `@SuppressWarnings("CheckName")`, with a comment that says why.
 - `backend/.mvn/maven.config` disables the download of remote repository prefix files. The
   repositories declared by a dependency's parent POM answer `401` to it, which only produced warnings;
   artifacts still come from Maven Central.

@@ -1,4 +1,4 @@
-// FlowBank account numbers (domain model §4.6): "FB", two check digits, twelve digits. The mod 97
+// Account numbers of the simulator (domain model §4.6): "FB", two check digits, twelve digits. The mod 97
 // check of IBANs catches a typing error before any request.
 
 export function normalizeAccountNumber(input: string): string {

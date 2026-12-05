@@ -14,9 +14,9 @@ import { check } from 'k6';
 import { Counter } from 'k6/metrics';
 import { BASE, RUN, STOP_ON_UNEXPECTED, SUMMARY_STATS, auth, newKey, range, record, session, transfer, transferBody, user } from './lib.js';
 
-const executionsPerKey = new Counter('flowbank_executions_per_key');
-const identicalReplays = new Counter('flowbank_replays_identical');
-const differentReplays = new Counter('flowbank_replays_different');
+const executionsPerKey = new Counter('bankingsim_executions_per_key');
+const identicalReplays = new Counter('bankingsim_replays_identical');
+const differentReplays = new Counter('bankingsim_replays_different');
 
 const rate = (fn, rate, duration, startTime, maxVUs = 100) => ({
   executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration, startTime,
@@ -35,7 +35,7 @@ export const options = {
   thresholds: {
     ...STOP_ON_UNEXPECTED,
     // A key executed twice, or a replay that differs from the first answer, fails the run.
-    flowbank_replays_different: ['count==0'],
+    bankingsim_replays_different: ['count==0'],
     checks: ['rate==1'],
   },
   summaryTrendStats: SUMMARY_STATS,

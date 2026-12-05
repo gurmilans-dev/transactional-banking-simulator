@@ -1,4 +1,4 @@
-# FlowBank One — Questioni di progettazione
+# Transactional Banking Simulator — Questioni di progettazione
 
 > **Stato:** 1.0
 >
@@ -164,9 +164,9 @@ Ogni riga dice dove sta la decisione e quale verifica la chiude.
 - **Documenti da aggiornare.** ADR-0008 (note di implementazione); [Dominio RC-11](DOMAIN_MODEL.md#9-catalogo-delle-race-condition) e [API §2.1](API_SPECIFICATION.md#21-autenticazione) sono già allineati.
 - **Test di accettazione.** Playwright con due schede attraverso nginx: rinnovo simultaneo senza logout; risposte in ordine invertito; risposta vincente ritardata oltre la tolleranza; risposta vincente persa → logout, notifica e voce di audit `REUSE_DETECTED`.
 - **Stato (M5, punti 1–4 implementati).**
-  - Valori: tolleranza 10 s (`flowbank.identity.refresh-reuse-tolerance`), attesa del client 500 ms, un solo nuovo tentativo.
+  - Valori: tolleranza 10 s (`bankingsim.identity.refresh-reuse-tolerance`), attesa del client 500 ms, un solo nuovo tentativo.
   - Server (`AuthenticationService.refresh`): token consumato entro la tolleranza, oppure `UPDATE` condizionale che non trova più il token libero → `401 REFRESH_TOKEN_ROTATED` senza `Set-Cookie`. Oltre la tolleranza → revoca della famiglia con `REUSE_DETECTED`, confermata, e `401 REFRESH_TOKEN_INVALID`. La revoca è un `UPDATE` condizionale **senza** `FOR SHARE` precedente: due riusi simultanei con `FOR SHARE` e poi `UPDATE` vanno in deadlock (provato con una mutazione: `parallelReusesRevokeTheSessionWithoutDeadlocking` fallisce).
-  - Client (`ApiClient`): rinnovo dentro `navigator.locks.request('flowbank-session-renewal')`; senza Web Locks esegue il rinnovo direttamente. Su `REFRESH_TOKEN_ROTATED` attende e riprova una volta; un secondo `ROTATED` chiude la sessione, senza cicli.
+  - Client (`ApiClient`): rinnovo dentro `navigator.locks.request('bankingsim-session-renewal')`; senza Web Locks esegue il rinnovo direttamente. Su `REFRESH_TOKEN_ROTATED` attende e riprova una volta; un secondo `ROTATED` chiude la sessione, senza cicli.
   - Verificato: `RefreshReuseIT` (tolleranza a 9 s, riuso a 11 s, RC-11 con sei rinnovi paralleli, ordine forzato con il lock della riga, riusi paralleli); Vitest; Playwright in Chromium, **senza nginx**: due schede con Web Locks (rinnovi in sequenza, provato con una mutazione che toglie il lock) e due schede senza Web Locks (una risposta `ROTATED`, nuovo tentativo, entrambe restano collegate).
   - **Mancano:** nginx; risposte in ordine invertito e risposta vincente ritardata o persa in Playwright; notifica di sicurezza e voce di audit (`audit` e `notifications` non sono implementati). Per questo la questione resta aperta.
 
@@ -225,7 +225,7 @@ Ogni riga dice dove sta la decisione e quale verifica la chiude.
 - **Da decidere entro il gate.** Nome e formato esatti dei campi; dove vive la classe dell'evento (API pubblica del ledger).
 - **Documenti da aggiornare.** Modello di dominio (nuova sezione); ADR-0007.
 - **Test di accettazione.** Test di contratto della serializzazione v1; un consumatore riceve un evento con un campo sconosciuto e lo elabora.
-- **Chiusa.** Sezione [Eventi](DOMAIN_MODEL.md#15-eventi) nel modello di dominio, con il payload v1 e le regole di evoluzione. La classe dell'evento è `com.flowbank.ledger.TransferPosted`, API pubblica del ledger. Verificata da `LedgerEventsIT` (JSON esatto della versione 1, conto di sistema senza intestatario, nessun evento dopo un rollback o un rifiuto) e da `OutboxIT.aConsumerIgnoresPayloadFieldsItDoesNotKnow`.
+- **Chiusa.** Sezione [Eventi](DOMAIN_MODEL.md#15-eventi) nel modello di dominio, con il payload v1 e le regole di evoluzione. La classe dell'evento è `io.github.gurmilansdev.bankingsim.ledger.TransferPosted`, API pubblica del ledger. Verificata da `LedgerEventsIT` (JSON esatto della versione 1, conto di sistema senza intestatario, nessun evento dopo un rollback o un rifiuto) e da `OutboxIT.aConsumerIgnoresPayloadFieldsItDoesNotKnow`.
 
 ### DI-23 — Contesa sul pool e limiti di concorrenza
 
@@ -236,7 +236,7 @@ Ogni riga dice dove sta la decisione e quale verifica la chiude.
 - **Da decidere entro il gate.** I valori, dopo le misure; se serve un secondo pool per i lavori in background.
 - **Documenti da aggiornare.** ADR-0009; Architettura §10.
 - **Test di accettazione.** Scenario k6 con conto caldo, accessi e worker saturati insieme: latenza e tasso di errore delle richieste su conti indipendenti; recupero dopo la saturazione.
-- **Stato attuale (M9).** Le metriche del pool sono esposte e nella dashboard tecnica: connessioni attive, libere e in attesa, attesa massima di una connessione e timeout; con esse `flowbank.ledger.lock.wait` e i rifiuti `ACCOUNT_BUSY` mostrano la contesa su un conto caldo. Il semaforo dei comandi di scrittura non esiste ancora, quindi nemmeno la sua metrica. Resta aperta.
+- **Stato attuale (M9).** Le metriche del pool sono esposte e nella dashboard tecnica: connessioni attive, libere e in attesa, attesa massima di una connessione e timeout; con esse `bankingsim.ledger.lock.wait` e i rifiuti `ACCOUNT_BUSY` mostrano la contesa su un conto caldo. Il semaforo dei comandi di scrittura non esiste ancora, quindi nemmeno la sua metrica. Resta aperta.
 - **Misurato in M10 ([rapporto §5.4–5.5](PERFORMANCE_REPORT.md#54-scenario-c--contesa)).** Il rischio è reale.
   - Scenario k6 C, pool 10: a 50 bonifici al secondo verso un conto caldo, le richieste su conti indipendenti hanno un p95 di 1,6 s, perché ogni transazione in coda sul lock della riga tiene una connessione.
   - In una raffica a 200 al secondo il pool si esaurisce: il 64 % dei bonifici e il 12 % delle letture dei passanti ricevono `503`.
@@ -296,7 +296,7 @@ Ogni riga dice dove sta la decisione e quale verifica la chiude.
   - **Lettura del ledger: opzione (a).** `LedgerEntriesApi.entriesAfter(id, limite)`, API pubblica del ledger, restituisce le registrazioni a blocchi in ordine di identificativo, con i proprietari dei due lati e nessun nome. Nessun modulo legge le tabelle del ledger; nessuna eccezione al confine. Da misurare in M10.
   - **Ricostruzione** (`ProjectionRebuild`): una transazione `REPEATABLE READ` che mette in pausa il consumatore (lock consultivo esclusivo, che attende la consegna in corso), cancella la proiezione e la ricalcola dai blocchi del ledger con **lo stesso proiettore** degli eventi. Le consegne in sospeso, al termine, non inseriscono nulla di doppio: la chiave della riga è l'identificativo della registrazione.
   - **Verificato** da `AnalyticsIT.aRebuildGivesBackTheProjectionTheEventsBuiltWhateverWasWrongWithIt` (riga mancante, riga sostituita da una errata, riga estranea: dopo la ricostruzione la proiezione dell'utente è identica a quella costruita dagli eventi) e da `OutboxIT.aPausedConsumerIsSkippedWithoutCountingAttemptsAndResumesAfterwards`.
-  - **Backfill** (`ProjectionRebuild.backfill`, eseguito a ogni avvio da `BackfillOnStartup`): inserisce soltanto le righe mancanti, a blocchi, una transazione breve per blocco, in parallelo al consumatore. Serve alle registrazioni precedenti alla proiezione, che non hanno un evento. Scoperto nel browser: senza, le analisi di Alice mostravano solo i movimenti successivi all'outbox. Al primo avvio sul database di sviluppo ha inserito 52 righe; dopo, i totali di novembre delle analisi coincidono con la somma degli addebiti dell'estratto (30 movimenti, 1.312,54 €). Verificato da `AnalyticsIT.aBackfillAddsTheMovementsThatHaveNoEventAndNothingTwice`. Legge tutto il ledger a ogni avvio: da sostituire con un punto di ripresa in M10. **Misurato in M10:** circa 1.190 registrazioni al secondo, quindi circa 71 minuti di avvio a 5 milioni di registrazioni, con la readiness ferma fino alla fine ([rapporto §5.8](PERFORMANCE_REPORT.md#58-virtual-threads-memoria-e-avvio)). Il punto di ripresa non è ancora implementato; sul volume il backend si avvia con `flowbank.analytics.backfill-on-startup=false`.
+  - **Backfill** (`ProjectionRebuild.backfill`, eseguito a ogni avvio da `BackfillOnStartup`): inserisce soltanto le righe mancanti, a blocchi, una transazione breve per blocco, in parallelo al consumatore. Serve alle registrazioni precedenti alla proiezione, che non hanno un evento. Scoperto nel browser: senza, le analisi di Alice mostravano solo i movimenti successivi all'outbox. Al primo avvio sul database di sviluppo ha inserito 52 righe; dopo, i totali di novembre delle analisi coincidono con la somma degli addebiti dell'estratto (30 movimenti, 1.312,54 €). Verificato da `AnalyticsIT.aBackfillAddsTheMovementsThatHaveNoEventAndNothingTwice`. Legge tutto il ledger a ogni avvio: da sostituire con un punto di ripresa in M10. **Misurato in M10:** circa 1.190 registrazioni al secondo, quindi circa 71 minuti di avvio a 5 milioni di registrazioni, con la readiness ferma fino alla fine ([rapporto §5.8](PERFORMANCE_REPORT.md#58-virtual-threads-memoria-e-avvio)). Il punto di ripresa non è ancora implementato; sul volume il backend si avvia con `bankingsim.analytics.backfill-on-startup=false`.
   - **Manca:** il lavoro durevole (DI-24, M7) con la risorsa `202`; oggi, se il processo si ferma a metà, la transazione viene annullata e la proiezione resta com'era. Nessun endpoint espone la ricostruzione (la sezione operativa è di M7).
 
 ### DI-28 — Storni nelle analisi
@@ -348,8 +348,8 @@ Ogni riga dice dove sta la decisione e quale verifica la chiude.
 - **Documenti da aggiornare.** Piano M10; Architettura §13.
 - **Test di accettazione.** Su un database non marcato il caricatore rifiuta di partire; dopo il caricamento la riconciliazione dà `PASSED` e i totali coincidono con quelli attesi.
 - **Chiusa.**
-  - **Marcatura:** `ALTER DATABASE flowbank SET flowbank.environment = 'perf'`, scritta dal superutente alla creazione del container di [`infra/perf`](../infra/perf/compose.yaml), un progetto Compose separato da quello di sviluppo. Ogni sessione la legge con `current_setting`; l'applicazione, che non è proprietaria del database, non può scriverla.
-  - **Assenza di altre istanze:** il caricatore rifiuta di partire se in `pg_stat_activity` c'è una connessione con `application_name = flowbank-backend`.
+  - **Marcatura:** `ALTER DATABASE bankingsim SET bankingsim.environment = 'perf'`, scritta dal superutente alla creazione del container di [`infra/perf`](../infra/perf/compose.yaml), un progetto Compose separato da quello di sviluppo. Ogni sessione la legge con `current_setting`; l'applicazione, che non è proprietaria del database, non può scriverla.
+  - **Assenza di altre istanze:** il caricatore rifiuta di partire se in `pg_stat_activity` c'è una connessione con `application_name = bankingsim-backend`.
   - **Verifiche:**
     - `PerfDatabaseGuardIT`: database non marcato rifiutato, marcato accettato, l'applicazione non può marcare;
     - [`volume-load.sql`](../infra/perf/sql/volume-load.sql) eseguito su un database temporaneo non marcato: rifiuto prima di ogni scrittura;

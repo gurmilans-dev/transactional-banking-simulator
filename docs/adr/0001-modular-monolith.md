@@ -6,7 +6,7 @@
 
 ## Contesto
 
-FlowBank One ha sette aree funzionali: identità, conti e ledger, analytics, notifiche, audit, operatività, simulazione. Devono restare separate per essere comprensibili e manutenibili.
+Transactional Banking Simulator ha sette aree funzionali: identità, conti e ledger, analytics, notifiche, audit, operatività, simulazione. Devono restare separate per essere comprensibili e manutenibili.
 
 L'operazione centrale, il trasferimento, deve però aggiornare in modo atomico saldi, registrazioni contabili, chiave di idempotenza, audit ed eventi. Il progetto ha un solo sviluppatore, tempo limitato e una sola macchina.
 
@@ -14,7 +14,7 @@ L'operazione centrale, il trasferimento, deve però aggiornare in modo atomico s
 
 Un'unica applicazione Spring Boot con un unico database, divisa in moduli.
 
-- Un package di primo livello per modulo sotto `com.flowbank`. L'API pubblica sta nel package radice del modulo; l'implementazione nei sotto-package.
+- Un package di primo livello per modulo sotto `io.github.gurmilansdev.bankingsim`. L'API pubblica sta nel package radice del modulo; l'implementazione nei sotto-package.
 - Un sotto-package può essere usato da altri moduli solo se è dichiarato **interfaccia con nome** di Spring Modulith (`@NamedInterface` nel suo `package-info.java`). È il caso dei sotto-package di `platform` (`directory`, `idempotency`, `outbox`, `web`, `security`, `time`). Senza questa dichiarazione Spring Modulith considera interno ogni sotto-package.
 - Uno schema PostgreSQL per modulo. Solo il modulo proprietario legge e scrive le sue tabelle.
 - **Nessuna chiave esterna tra schemi.** I riferimenti a dati di un altro modulo sono identificativi senza vincolo. Così la migrazione di un modulo non tocca mai le tabelle di un altro e gli schemi si possono creare in qualunque ordine.
@@ -49,7 +49,7 @@ Un'unica applicazione Spring Boot con un unico database, divisa in moduli.
 
 ## Verifica
 
-- Test `ApplicationModules.of(FlowbankApplication.class).verify()` in CI: fallisce per cicli tra moduli e per accessi a package interni di un altro modulo.
+- Test `ApplicationModules.of(BankingSimulatorApplication.class).verify()` in CI: fallisce per cicli tra moduli e per accessi a package interni di un altro modulo.
 - Test su `pg_constraint`: nessuna chiave esterna punta a una tabella di un altro schema.
 - Revisione: nessuna query SQL nativa nomina tabelle di uno schema che non appartiene al modulo.
 
@@ -61,8 +61,8 @@ Un'unica applicazione Spring Boot con un unico database, divisa in moduli.
 - **Solo due artefatti.** `spring-modulith-api`, cioè le annotazioni dei `package-info.java`, senza comportamento a runtime; `spring-modulith-core` nei soli test. Nessuno starter: niente registro eventi (l'outbox è del progetto, [ADR-0007](0007-transactional-outbox.md)), niente supporto a runtime, niente `moments`. I confini sono quindi verificati staticamente dai test, non imposti mentre l'applicazione gira.
 - **Dichiarazioni.** Ogni modulo dichiara `@ApplicationModule` con `allowedDependencies` esplicite, tradotte dal grafo dell'[architettura §5.2](../SOFTWARE_ARCHITECTURE.md#52-dipendenze-ammesse). Nessun modulo è aperto.
 - **Interfacce con nome di `platform`.** Oggi sono `web`, `security` e `time`. `idempotency` (M3) e `outbox` (M6) si dichiarano insieme al primo tipo che espongono. Gli altri moduli le usano dichiarando `"platform :: *"`, che consente tutti e soli i package marcati con `@NamedInterface`: non il package radice di `platform`, che non contiene API, né i suoi sotto-package interni. Una nuova interfaccia con nome amplia la superficie pubblica di `platform` per tutti i moduli, quindi richiede una revisione architetturale.
-- **Classi di test fuori dal modello.** `ApplicationModules.of(FlowbankApplication.class)` analizza solo le classi di produzione, quindi `com.flowbank.support` non diventa un modulo. Verificato con un controesempio: includendo le classi di test, `support` compare come modulo.
-- **Il limite dei moduli vuoti.** In M0 i moduli contengono solo `package-info.java`, quindi `verify()` non ha codice da controllare. Spring Modulith, inoltre, risolve `allowedDependencies` solo quando giudica una dipendenza reale: un nome di modulo sbagliato passerebbe. `ModularityTest` verifica per questo anche le dichiarazioni: moduli, interfacce con nome, dipendenze consentite esistenti e senza cicli. Ripete poi la verifica su una fixture (`com.flowbank.support.modularity`) che viola le regole di proposito: uso di un tipo interno, dipendenza non dichiarata, ciclo.
+- **Classi di test fuori dal modello.** `ApplicationModules.of(BankingSimulatorApplication.class)` analizza solo le classi di produzione, quindi `io.github.gurmilansdev.bankingsim.support` non diventa un modulo. Verificato con un controesempio: includendo le classi di test, `support` compare come modulo.
+- **Il limite dei moduli vuoti.** In M0 i moduli contengono solo `package-info.java`, quindi `verify()` non ha codice da controllare. Spring Modulith, inoltre, risolve `allowedDependencies` solo quando giudica una dipendenza reale: un nome di modulo sbagliato passerebbe. `ModularityTest` verifica per questo anche le dichiarazioni: moduli, interfacce con nome, dipendenze consentite esistenti e senza cicli. Ripete poi la verifica su una fixture (`io.github.gurmilansdev.bankingsim.support.modularity`) che viola le regole di proposito: uso di un tipo interno, dipendenza non dichiarata, ciclo.
 - **Prova che il controllo funziona.** Con dipendenze vietate temporanee nel codice di produzione (`ledger` verso un interno di `platform` e verso `identity`), `verify()` le ha segnalate entrambe. Con un nome sbagliato in `allowedDependencies`, `verify()` è rimasto verde e ha fallito il test sulle dichiarazioni. Con un ciclo tra le dipendenze dichiarate, il test lo ha trovato. Tutte le modifiche sono state rimosse.
 
 **M5, DI-33.**

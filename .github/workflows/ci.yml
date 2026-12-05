@@ -1,5 +1,6 @@
 # Backend: unit tests, integration tests on a real PostgreSQL (Testcontainers, using the runner's
-# Docker) and the architecture test. Front end: type check, unit tests and production build.
+# Docker), the architecture test, and compiler checks (javac lint and Error Prone) as errors.
+# Front end: lint, type check, unit tests and production build.
 # The end-to-end suite needs the running stack and is not part of this workflow (see the README).
 #
 # Third-party actions are pinned to a full commit SHA (the tag is in the comment): a moved tag cannot
@@ -69,6 +70,9 @@ jobs:
 
       - name: Install the locked dependencies
         run: npm ci
+
+      - name: Lint (ESLint, with type information)
+        run: npm run lint
 
       - name: Type-check, test and build
         run: npm run typecheck && npm test && npm run build

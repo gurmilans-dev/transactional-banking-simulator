@@ -172,12 +172,12 @@ VALUES ('00000000-0000-7000-8000-000000000001', 'FB97000000000001', 'SYSTEM', 'W
 -- Privileges of the application (explicit, no default privileges) -------------------------------
 
 -- INV-06: transfers and entries are append-only.
-GRANT SELECT, INSERT ON ledger.transfer, ledger.ledger_entry TO flowbank_app;
-GRANT USAGE ON SEQUENCE ledger.ledger_entry_id_seq TO flowbank_app;
+GRANT SELECT, INSERT ON ledger.transfer, ledger.ledger_entry TO bankingsim_app;
+GRANT USAGE ON SEQUENCE ledger.ledger_entry_id_seq TO bankingsim_app;
 
 -- INV-19: only the mutable columns of an account can change. SELECT ... FOR UPDATE needs UPDATE on
 -- at least one column, which these grants give.
-GRANT SELECT, INSERT ON ledger.account TO flowbank_app;
-GRANT UPDATE (balance_minor, entry_seq, status, closed_at) ON ledger.account TO flowbank_app;
+GRANT SELECT, INSERT ON ledger.account TO bankingsim_app;
+GRANT UPDATE (balance_minor, entry_seq, status, closed_at) ON ledger.account TO bankingsim_app;
 
-GRANT SELECT, INSERT, UPDATE ON ledger.reconciliation_run TO flowbank_app;
+GRANT SELECT, INSERT, UPDATE ON ledger.reconciliation_run TO bankingsim_app;

@@ -1,4 +1,4 @@
-# FlowBank One — Implementation Plan
+# Transactional Banking Simulator — Implementation Plan
 
 > **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
 >
@@ -42,8 +42,8 @@ Il progetto serve anche a imparare i meccanismi su cui si regge: Java, Spring Bo
 
 | Abbreviazione | Percorso |
 |---|---|
-| `…/` | `backend/src/main/java/com/flowbank/` |
-| `test/…/` | `backend/src/test/java/com/flowbank/` |
+| `…/` | `backend/src/main/java/io/github/gurmilansdev/bankingsim/` |
+| `test/…/` | `backend/src/test/java/io/github/gurmilansdev/bankingsim/` |
 | `db/` | `backend/src/main/resources/db/migration/` |
 | `fe/` | `frontend/src/` |
 
@@ -137,13 +137,13 @@ flowchart LR
 
 - Progetto Maven generato da Spring Initializr (Spring Boot 4.1.x, Java 21), con wrapper `mvnw`. Dipendenze iniziali: web, validation, data-jpa, security, oauth2-resource-server, actuator, flyway, driver PostgreSQL, Testcontainers, Spring Modulith.
 - `.gitattributes` che normalizza i fine riga (lo script `mvnw` deve restare con LF).
-- Docker Compose con PostgreSQL per lo sviluppo; script di inizializzazione che crea gli utenti `flowbank_owner` e `flowbank_app`.
-- Migrazione `V1`: schemi dei moduli, di proprietà di `flowbank_owner`, con `USAGE` per `flowbank_app`. I privilegi sugli oggetti si concedono con `GRANT` espliciti nella migrazione che li crea.
+- Docker Compose con PostgreSQL per lo sviluppo; script di inizializzazione che crea gli utenti `bankingsim_owner` e `bankingsim_app`.
+- Migrazione `V1`: schemi dei moduli, di proprietà di `bankingsim_owner`, con `USAGE` per `bankingsim_app`. I privilegi sugli oggetti si concedono con `GRANT` espliciti nella migrazione che li crea.
 - Package dei moduli; `@NamedInterface` sui sotto-package esposti di `platform`; test di architettura attivo.
 - Formato degli errori: `ProblemDetail`, gestore globale delle eccezioni, enumerazione dei codici applicativi.
 - Filtro `X-Request-Id` che popola il contesto di log; log JSON.
 - `Clock` come bean; profili `local`, `test`, `demo`.
-- Base comune per i test di integrazione: un container PostgreSQL condiviso; l'applicazione si collega come `flowbank_app` e Flyway come `flowbank_owner`, con credenziali configurate esplicitamente.
+- Base comune per i test di integrazione: un container PostgreSQL condiviso; l'applicazione si collega come `bankingsim_app` e Flyway come `bankingsim_owner`, con credenziali configurate esplicitamente.
 - Utilità di test per gli interleaving forzati: una connessione del test che tiene un lock e un'attesa che osserva `pg_stat_activity`.
 - Test che verifica l'assenza di chiavi esterne tra schemi.
 - Catena di sicurezza provvisoria che nega tutto tranne la sonda di salute.
@@ -154,7 +154,7 @@ Lo scaffold del frontend è spostato in M4, dove serve.
 
 **Dipendenze.** Nessuna.
 
-**File e moduli.** `backend/pom.xml`, `mvnw`, `.gitattributes`, `application.yml` e varianti per profilo, `…/FlowbankApplication.java`, `…/platform/` (`web`, `time`, `security` con `package-info.java`), `db/V1__create_schemas.sql`, `test/…/ModularityTest.java`, `test/…/support/` (base dei test di integrazione, utilità di interleaving), `infra/compose.yaml`, `infra/postgres/init/`, `.github/workflows/ci.yml`, `.gitignore`, `.editorconfig`, `README.md`.
+**File e moduli.** `backend/pom.xml`, `mvnw`, `.gitattributes`, `application.yml` e varianti per profilo, `…/BankingSimulatorApplication.java`, `…/platform/` (`web`, `time`, `security` con `package-info.java`), `db/V1__create_schemas.sql`, `test/…/ModularityTest.java`, `test/…/support/` (base dei test di integrazione, utilità di interleaving), `infra/compose.yaml`, `infra/postgres/init/`, `.github/workflows/ci.yml`, `.gitignore`, `.editorconfig`, `README.md`.
 
 **Concetti Java e Spring.**
 

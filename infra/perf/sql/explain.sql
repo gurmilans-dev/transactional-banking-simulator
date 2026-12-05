@@ -3,7 +3,7 @@
 -- ReportQueries.spending and .cashflow), with literal values: custom plans, as PostgreSQL makes for
 -- the first executions of a prepared statement (the generic plan after five is a limit of this test).
 --
---   docker exec -i flowbank-perf-perf-db-1 psql -U postgres -d flowbank < infra/perf/sql/explain.sql
+--   docker exec -i bankingsim-perf-perf-db-1 psql -U postgres -d bankingsim < infra/perf/sql/explain.sql
 --
 -- Accounts: "vol-whale" (millions of credits, 20 old debits: the skewed case) and "vol-0001" (ordinary).
 

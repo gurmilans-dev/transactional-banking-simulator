@@ -1,7 +1,7 @@
 -- Accounting invariants after a load test (M10). Read-only, in one REPEATABLE READ snapshot, so that
 -- every query sees the same state. Run against the load-test database only:
 --
---   docker exec -i flowbank-perf-perf-db-1 psql -U postgres -d flowbank -v ON_ERROR_STOP=1 < infra/perf/sql/invariants.sql
+--   docker exec -i bankingsim-perf-perf-db-1 psql -U postgres -d bankingsim -v ON_ERROR_STOP=1 < infra/perf/sql/invariants.sql
 --
 -- First table: every "violations" must be 0. The first five checks are the reconciliation of the
 -- ledger (domain model §7.2, ReconciliationQueries), the others are specific to the benchmarks.

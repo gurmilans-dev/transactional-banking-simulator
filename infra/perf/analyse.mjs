@@ -103,7 +103,7 @@ for (const g of [...groups.values()].sort((a, b) => a.first - b.first || a.name.
 
 const outcomes = new Map();
 for (const r of rows) {
-  if (r.metric !== 'flowbank_outcomes') continue;
+  if (r.metric !== 'bankingsim_outcomes') continue;
   const tags = Object.fromEntries(r.extra.split('&').filter(Boolean).map((kv) => kv.split('=')));
   const key = `${r.scenario}\u0000${tags.outcome ?? '?'}`;
   outcomes.set(key, (outcomes.get(key) ?? 0) + r.value);
@@ -176,26 +176,26 @@ const secs = (v) => {
 console.log(`\n### Contatori dell'applicazione (differenza esatta prima/dopo, ${wall} s)\n`);
 console.log('| Misura | Valore |');
 console.log('|---|---|');
-const posted = delta('flowbank_transfers_posted_total', (l) => l.type === 'TRANSFER');
+const posted = delta('bankingsim_transfers_posted_total', (l) => l.type === 'TRANSFER');
 console.log(`| Bonifici registrati (TRANSFER) | ${posted} |`);
-const rejected = after.filter((s) => s.name === 'flowbank_transfers_rejected_total')
+const rejected = after.filter((s) => s.name === 'bankingsim_transfers_rejected_total')
   .map((s) => [s.labels.reason, s.value - (beforeById.get(id(s)) ?? 0)]).filter(([, n]) => n > 0);
 const byReason = {};
 for (const [reason, n] of rejected) byReason[reason] = (byReason[reason] ?? 0) + n;
 console.log(`| Rifiuti del ledger per motivo | ${Object.entries(byReason).map(([r, n]) => `${r}: ${n}`).join(', ') || 'nessuno'} |`);
 const td = (l) => l.outcome === 'posted';
-console.log(`| Durata della registrazione lato server, media | ${secs(delta('flowbank_transfer_duration_seconds_sum', td) / delta('flowbank_transfer_duration_seconds_count', td))} ms |`);
-console.log(`| Durata della registrazione, p95 / p99 (stima da bucket) | ${secs(bucketQuantile('flowbank_transfer_duration_seconds', 0.95, td))} / ${secs(bucketQuantile('flowbank_transfer_duration_seconds', 0.99, td))} ms |`);
-const lockCount = delta('flowbank_ledger_lock_wait_seconds_count');
+console.log(`| Durata della registrazione lato server, media | ${secs(delta('bankingsim_transfer_duration_seconds_sum', td) / delta('bankingsim_transfer_duration_seconds_count', td))} ms |`);
+console.log(`| Durata della registrazione, p95 / p99 (stima da bucket) | ${secs(bucketQuantile('bankingsim_transfer_duration_seconds', 0.95, td))} / ${secs(bucketQuantile('bankingsim_transfer_duration_seconds', 0.99, td))} ms |`);
+const lockCount = delta('bankingsim_ledger_lock_wait_seconds_count');
 console.log(`| Attese di lock misurate | ${lockCount} |`);
-console.log(`| Attesa del lock, media | ${secs(delta('flowbank_ledger_lock_wait_seconds_sum') / lockCount)} ms |`);
-console.log(`| Attesa del lock, p95 / p99 (stima da bucket) | ${secs(bucketQuantile('flowbank_ledger_lock_wait_seconds', 0.95))} / ${secs(bucketQuantile('flowbank_ledger_lock_wait_seconds', 0.99))} ms |`);
+console.log(`| Attesa del lock, media | ${secs(delta('bankingsim_ledger_lock_wait_seconds_sum') / lockCount)} ms |`);
+console.log(`| Attesa del lock, p95 / p99 (stima da bucket) | ${secs(bucketQuantile('bankingsim_ledger_lock_wait_seconds', 0.95))} / ${secs(bucketQuantile('bankingsim_ledger_lock_wait_seconds', 0.99))} ms |`);
 const acquires = delta('hikaricp_connections_acquire_seconds_count');
 console.log(`| Connessioni prese dal pool | ${acquires} |`);
 console.log(`| Attesa di una connessione, media | ${secs(delta('hikaricp_connections_acquire_seconds_sum') / acquires)} ms |`);
 console.log(`| Tempo di possesso di una connessione, media | ${secs(delta('hikaricp_connections_usage_seconds_sum') / delta('hikaricp_connections_usage_seconds_count'))} ms |`);
 console.log(`| Timeout del pool (connessione non ottenuta in 2 s) | ${delta('hikaricp_connections_timeout_total')} |`);
-console.log(`| Ritardo dell'outbox, p95 (stima da bucket) | ${secs(bucketQuantile('flowbank_outbox_lag_seconds', 0.95))} ms |`);
+console.log(`| Ritardo dell'outbox, p95 (stima da bucket) | ${secs(bucketQuantile('bankingsim_outbox_lag_seconds', 0.95))} ms |`);
 const cpuNs = delta('process_cpu_time_ns_total');
 console.log(`| CPU del backend (JVM), media | ${(cpuNs / 1e9 / wall).toFixed(2)} core |`);
 const heap = last('jvm_memory_used_bytes', (l) => l.area === 'heap').reduce((a, b) => a + b, 0);

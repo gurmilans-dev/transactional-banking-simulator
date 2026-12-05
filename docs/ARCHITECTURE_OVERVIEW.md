@@ -1,6 +1,6 @@
 # Architecture overview
 
-An English summary of how FlowBank One is built, for readers who do not read Italian. The detailed
+An English summary of how Transactional Banking Simulator is built, for readers who do not read Italian. The detailed
 design documents and the ADRs are in Italian; each section below links to them. Every diagram is
 drawn from the code, and the class names are real.
 
@@ -158,8 +158,8 @@ ledger.
 | Only some account columns change | column-level `UPDATE` privileges (balance, sequence, status, closing time) | `theIdentityOfAnAccountCanNeverChange` |
 | A customer balance stays above its minimum | `CHECK` constraint, besides the check under the lock | `theBalanceOfACustomerAccountCannotGoBelowItsMinimum` |
 
-Three database roles: the superuser only creates the other two; `flowbank_owner` runs the Flyway
-migrations; the application connects as `flowbank_app`, which owns nothing and has only the grants
+Three database roles: the superuser only creates the other two; `bankingsim_owner` runs the Flyway
+migrations; the application connects as `bankingsim_app`, which owns nothing and has only the grants
 written in the migrations (`DatabasePrivilegesIT`, [ADR-0013](adr/0013-test-con-postgresql-reale.md)).
 
 A reconciliation (`ReconciliationService`) re-derives every balance from the entries, checks the

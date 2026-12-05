@@ -1,4 +1,4 @@
-# FlowBank One — Domain Model
+# Transactional Banking Simulator — Domain Model
 
 > **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
 >
@@ -308,7 +308,7 @@ Regola generale: **un'invariante che il database può esprimere viene espressa n
 
 ### 4.6 Numero di conto
 
-Formato fittizio di 16 caratteri: `FB` + 2 cifre di controllo + 12 cifre. Le cifre di controllo si calcolano con l'algoritmo mod 97 usato dagli IBAN (ISO 7064). Il prefisso `FB` non è un codice paese: un numero FlowBank non può essere scambiato per un IBAN reale.
+Formato fittizio di 16 caratteri: `FB` + 2 cifre di controllo + 12 cifre. Le cifre di controllo si calcolano con l'algoritmo mod 97 usato dagli IBAN (ISO 7064). Il prefisso `FB` non è un codice paese: un numero del simulatore non può essere scambiato per un IBAN reale.
 
 Le cifre di controllo permettono di riconoscere un errore di battitura prima di interrogare il database, sia nel frontend sia nel backend.
 
@@ -456,7 +456,7 @@ I controlli girano in una transazione di sola lettura `REPEATABLE READ`. In Post
 **Se la riconciliazione fallisce.** Nella v1:
 
 - l'esecuzione termina con stato `FAILED` e l'elenco degli scostamenti (conto o trasferimento, valore atteso, valore trovato);
-- la metrica `flowbank.reconciliation.mismatches` diventa maggiore di zero e l'esito finisce nell'audit;
+- la metrica `bankingsim.reconciliation.mismatches` diventa maggiore di zero e l'esito finisce nell'audit;
 - non c'è alcuna correzione automatica. L'operatore blocca i conti coinvolti e avvia l'indagine;
 - se lo scostamento è tra saldo materializzato e registrazioni, la fonte di verità sono le registrazioni: il saldo si ricalcola con una procedura SQL documentata, eseguita dall'utente proprietario e registrata nell'audit;
 - se l'errore sta nelle registrazioni stesse (possibile solo per un difetto che rispetta tutti i vincoli), si corregge con nuovi movimenti, mai modificando quelli esistenti.
@@ -673,7 +673,7 @@ Gli eventi interni viaggiano nell'outbox ([ADR-0007](adr/0007-transactional-outb
 
 ### 15.1 `TransferPosted`, versione 1
 
-Pubblicato dal ledger nella transazione che registra un trasferimento (`PostingService.write`). Classe: `com.flowbank.ledger.TransferPosted`, API pubblica del modulo. `aggregate_type` = `TRANSFER`, `aggregate_id` = identificativo del trasferimento.
+Pubblicato dal ledger nella transazione che registra un trasferimento (`PostingService.write`). Classe: `io.github.gurmilansdev.bankingsim.ledger.TransferPosted`, API pubblica del modulo. `aggregate_type` = `TRANSFER`, `aggregate_id` = identificativo del trasferimento.
 
 ```json
 {

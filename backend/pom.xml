@@ -16,15 +16,24 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.flowbank</groupId>
-    <artifactId>flowbank-backend</artifactId>
+    <groupId>io.github.gurmilansdev.bankingsim</groupId>
+    <artifactId>bankingsim-backend</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <name>FlowBank One backend</name>
+    <name>Transactional Banking Simulator backend</name>
     <description>Simulated digital banking platform: Spring Boot backend</description>
+
+    <licenses>
+        <license>
+            <name>MIT</name>
+            <url>https://opensource.org/license/mit</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
 
     <properties>
         <!-- Read by the parent: becomes maven.compiler.release, so the code is compiled for Java 21. -->
         <java.version>21</java.version>
+        <error-prone.version>2.53.0</error-prone.version>
         <!--
             JVM arguments for the forked test JVMs (read by both Surefire and Failsafe).
             Mockito is attached as an explicit agent instead of being loaded dynamically at runtime,
@@ -186,6 +195,36 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+
+            <!--
+                Compiler checks, on main and test code: every javac lint, and Error Prone (static analysis
+                as a compiler plugin; it needs the exports of .mvn/jvm.config). A warning fails the build.
+                Excluded lint: "try", which flags try-with-resources whose resource is not used in the
+                block. Here that is the idiom for holding a lock or a context for a block (support/LockHolder).
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <showWarnings>true</showWarnings>
+                    <failOnWarning>true</failOnWarning>
+                    <compilerArgs combine.children="append">
+                        <arg>-Xlint:all,-try</arg>
+                        <arg>-XDcompilePolicy=simple</arg>
+                        <!-- Required by Error Prone on JDK 21. -->
+                        <arg>-XDaddTypeAnnotationsToSymbol=true</arg>
+                        <arg>--should-stop=ifError=FLOW</arg>
+                        <arg>-Xplugin:ErrorProne</arg>
+                    </compilerArgs>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>com.google.errorprone</groupId>
+                            <artifactId>error_prone_core</artifactId>
+                            <version>${error-prone.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
             </plugin>
 
             <!-- Exposes the path of every dependency jar as a property, used by argLine above. -->

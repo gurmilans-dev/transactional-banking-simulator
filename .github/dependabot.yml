@@ -27,3 +27,14 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # Keeps the image pins of infra/compose.yaml and infra/perf/compose.yaml current: tag and digest together.
+  # A PostgreSQL update must also change PostgresTestConfiguration.POSTGRES_IMAGE: the tests run on the
+  # same image, and PostgresImageVersionTest fails the pull request until the two match.
+  - package-ecosystem: docker-compose
+    directories: [/infra, /infra/perf]
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ['*']

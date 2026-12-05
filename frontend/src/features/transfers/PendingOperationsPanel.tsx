@@ -15,7 +15,7 @@ export const PENDING_LABELS: Record<PendingView['state'], string> = {
 const TONES: Partial<Record<PendingView['state'], Tone>> = { executed: 'success', notExecuted: 'info' };
 
 /** Shows each operation with an uncertain outcome; never shows it as "failed" while it is open. */
-export function PendingOperationsPanel({ views, onDismiss }: { views: PendingView[]; onDismiss(key: string): void }) {
+export function PendingOperationsPanel({ views, onDismiss }: { views: PendingView[]; onDismiss: (key: string) => void }) {
   if (views.length === 0) return null;
   return (
     <div className="space-y-2">

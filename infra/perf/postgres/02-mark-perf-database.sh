@@ -10,9 +10,9 @@
 set -Eeuo pipefail
 
 psql -v ON_ERROR_STOP=1 --no-psqlrc --no-password --username "$POSTGRES_USER" --dbname postgres <<'EOSQL'
-ALTER DATABASE flowbank SET flowbank.environment = 'perf';
+ALTER DATABASE bankingsim SET bankingsim.environment = 'perf';
 EOSQL
 
-psql -v ON_ERROR_STOP=1 --no-psqlrc --no-password --username "$POSTGRES_USER" --dbname flowbank <<'EOSQL'
+psql -v ON_ERROR_STOP=1 --no-psqlrc --no-password --username "$POSTGRES_USER" --dbname bankingsim <<'EOSQL'
 CREATE EXTENSION pg_stat_statements;
 EOSQL

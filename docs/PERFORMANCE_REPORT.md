@@ -1,4 +1,4 @@
-# FlowBank One — Rapporto di misura (M10)
+# Transactional Banking Simulator — Rapporto di misura (M10)
 
 Misure di novembre 2026, su un portatile. Ogni numero è stato misurato, con l'ambiente indicato.
 Nessun numero vale per un server di produzione: confrontare solo righe con la stessa configurazione.
@@ -43,12 +43,12 @@ Nessun numero vale per un server di produzione: confrontare solo righe con la st
 
 ## 3. Ambiente isolato e dati
 
-- **Database separato:** progetto Compose `flowbank-perf` ([`infra/perf/compose.yaml`](../infra/perf/compose.yaml)), porta 127.0.0.1:5442, volume proprio. Il database di sviluppo e gli utenti della demo non sono mai stati toccati.
-- **Marcatura (DI-31):** `ALTER DATABASE flowbank SET flowbank.environment = 'perf'`, scritta alla creazione del container. Dove si controlla:
+- **Database separato:** progetto Compose `bankingsim-perf` ([`infra/perf/compose.yaml`](../infra/perf/compose.yaml)), porta 127.0.0.1:5442, volume proprio. Il database di sviluppo e gli utenti della demo non sono mai stati toccati.
+- **Marcatura (DI-31):** `ALTER DATABASE bankingsim SET bankingsim.environment = 'perf'`, scritta alla creazione del container. Dove si controlla:
   - il seed di carico (`PerfSeed`) e il caricatore di volume rifiutano un database senza marcatura (`PerfDatabaseGuardIT`);
   - il runner degli scenari si ferma se la marcatura manca;
   - l'applicazione, che non è proprietaria del database, non può scriverla.
-- **Utenti dedicati:** `perf-001…100@flowbank.test`, con 100.000,00 € ciascuno, e due conti caldi `perf-hot-1` e `perf-hot-2`, con 100,00 € ciascuno. Le password sono sintetiche, mai reali. Creati dal percorso ordinario (registrazione, apertura del conto, deposito), in modo deterministico e idempotente.
+- **Utenti dedicati:** `perf-001…100@bankingsim.test`, con 100.000,00 € ciascuno, e due conti caldi `perf-hot-1` e `perf-hot-2`, con 100,00 € ciascuno. Le password sono sintetiche, mai reali. Creati dal percorso ordinario (registrazione, apertura del conto, deposito), in modo deterministico e idempotente.
 - **Riproducibilità:** `docker compose -f infra/perf/compose.yaml down -v` cancella solo il database di carico; il riavvio del backend lo ricrea identico. Gli esperimenti di confronto sono partiti da un database azzerato.
 - **Volume:** [`sql/volume-load.sql`](../infra/perf/sql/volume-load.sql), SQL a insiemi su un percorso diverso da quello dell'applicazione, come previsto dal piano. Contenuto:
   - **5.076.262 registrazioni** e 2.538.131 bonifici su 1.001 conti più i 102 di prima;
@@ -237,7 +237,7 @@ L'unica risposta non `201` è un `503` per il pool durante la raffica: il client
 - **Avvio con volume:** il backfill della proiezione (DI-27) rilegge l'intero ledger a ogni avvio, a circa **1.190 registrazioni al secondo**.
   - A 5 milioni sono circa **71 minuti**, durante i quali l'applicazione non è pronta: la readiness arriva dopo gli `ApplicationRunner`.
   - Il codice lo dichiarava già un limite da sostituire con una watermark in M10. La misura lo conferma; la watermark non è implementata.
-  - Per misurare la riconciliazione il backend è stato avviato con `flowbank.analytics.backfill-on-startup=false`.
+  - Per misurare la riconciliazione il backend è stato avviato con `bankingsim.analytics.backfill-on-startup=false`.
 
 ## 6. Prove delle invarianti contabili
 
@@ -306,11 +306,11 @@ docker compose -f infra/perf/compose.yaml up -d --wait         # database di car
 infra/perf/run-perf-backend.sh                                 # backend "perf" su 8083 (gestione 8093)
 K6=<percorso di k6> infra/perf/run-scenario.sh b-transfers     # poi a-reads, c-contention, d-idempotency
 # volume: fermare il backend perf, poi
-docker exec -i flowbank-perf-perf-db-1 psql -U postgres -d flowbank -v transfers=2500000 -v batch=250000 < infra/perf/sql/volume-load.sql
-docker exec -i flowbank-perf-perf-db-1 psql -U postgres -d flowbank < infra/perf/sql/explain.sql
+docker exec -i bankingsim-perf-perf-db-1 psql -U postgres -d bankingsim -v transfers=2500000 -v batch=250000 < infra/perf/sql/volume-load.sql
+docker exec -i bankingsim-perf-perf-db-1 psql -U postgres -d bankingsim < infra/perf/sql/explain.sql
 docker compose -f infra/perf/compose.yaml down -v              # cancella solo i dati di carico
 ```
 
-Per l'esperimento sul pool: `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=20 infra/perf/run-perf-backend.sh`, su un database azzerato. Per avviare il backend sul volume senza il backfill: `FLOWBANK_ANALYTICS_BACKFILLONSTARTUP=false`.
+Per l'esperimento sul pool: `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=20 infra/perf/run-perf-backend.sh`, su un database azzerato. Per avviare il backend sul volume senza il backfill: `BANKINGSIM_ANALYTICS_BACKFILLONSTARTUP=false`.
 
 I risultati grezzi di ogni esecuzione restano in `infra/perf/results/` (non versionato): CSV di k6, contatori prima e dopo, istruzioni costose, verifiche e tabelle generate da `infra/perf/analyse.mjs`.

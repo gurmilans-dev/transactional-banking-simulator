@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ALICE, GIULIA, goTo, horizontalOverflow, shot, signIn, watchConsole } from './support';
 
 // Every screen at the three widths of the brief: it renders, nothing overflows sideways, and the
-// console stays clean. With FLOWBANK_E2E_SHOTS set, each screen is saved as an image to look at.
+// console stays clean. With BANKINGSIM_E2E_SHOTS set, each screen is saved as an image to look at.
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900, mobile: false },
@@ -84,7 +84,7 @@ test('the desktop sidebar can be reduced to its icons, and stays so after a relo
   await page.getByRole('button', { name: 'Riduci il menu' }).click();
   await expect.poll(width).toBe(76);
   await expect.poll(room).toBe('76px');
-  await expect(sidebar.getByText('FlowBank One', { exact: true })).toBeHidden();
+  await expect(sidebar.getByText('Banking Simulator', { exact: true })).toBeHidden();
   await shot(page, 'desktop-08-menu-ridotto');
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
@@ -101,7 +101,7 @@ test('the desktop sidebar can be reduced to its icons, and stays so after a relo
 
   await page.getByRole('button', { name: 'Espandi il menu' }).click();
   await expect.poll(width).toBe(256);
-  await expect(sidebar.getByText('FlowBank One', { exact: true })).toBeVisible();
+  await expect(sidebar.getByText('Banking Simulator', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Riduci il menu' })).toBeFocused();
 
   expect(problems).toEqual([]);

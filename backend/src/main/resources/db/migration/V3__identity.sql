@@ -64,14 +64,14 @@ CREATE INDEX refresh_token_family_id_idx ON identity.refresh_token (family_id);
 
 -- Privileges of the application. Column privileges: identifiers, email and creation time never
 -- change. SELECT ... FOR SHARE needs UPDATE on at least one column, which these grants give.
-GRANT SELECT, INSERT ON identity.app_user TO flowbank_app;
+GRANT SELECT, INSERT ON identity.app_user TO bankingsim_app;
 GRANT UPDATE (password_hash, full_name, status, failed_login_count, locked_until, security_version, updated_at)
-    ON identity.app_user TO flowbank_app;
+    ON identity.app_user TO bankingsim_app;
 
-GRANT SELECT, INSERT, DELETE ON identity.user_role TO flowbank_app;
+GRANT SELECT, INSERT, DELETE ON identity.user_role TO bankingsim_app;
 
-GRANT SELECT, INSERT ON identity.refresh_token_family TO flowbank_app;
-GRANT UPDATE (revoked_at, revoked_reason) ON identity.refresh_token_family TO flowbank_app;
+GRANT SELECT, INSERT ON identity.refresh_token_family TO bankingsim_app;
+GRANT UPDATE (revoked_at, revoked_reason) ON identity.refresh_token_family TO bankingsim_app;
 
-GRANT SELECT, INSERT ON identity.refresh_token TO flowbank_app;
-GRANT UPDATE (consumed_at) ON identity.refresh_token TO flowbank_app;
+GRANT SELECT, INSERT ON identity.refresh_token TO bankingsim_app;
+GRANT UPDATE (consumed_at) ON identity.refresh_token TO bankingsim_app;

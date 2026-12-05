@@ -25,4 +25,4 @@ CREATE TABLE platform.idempotency_record (
 -- For the clean-up of the keys older than the retention window.
 CREATE INDEX idempotency_record_expires_at_idx ON platform.idempotency_record (expires_at);
 
-GRANT SELECT, INSERT, DELETE ON platform.idempotency_record TO flowbank_app;
+GRANT SELECT, INSERT, DELETE ON platform.idempotency_record TO bankingsim_app;

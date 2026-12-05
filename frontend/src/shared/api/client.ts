@@ -39,7 +39,7 @@ export interface ApiClientOptions {
   locks?: RenewalLocks | null;
 }
 
-const RENEWAL_LOCK = 'flowbank-session-renewal';
+const RENEWAL_LOCK = 'bankingsim-session-renewal';
 
 type RenewalOutcome = 'renewed' | 'rotated' | 'failed';
 

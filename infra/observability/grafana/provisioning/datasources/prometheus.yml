@@ -3,7 +3,7 @@ apiVersion: 1
 
 datasources:
   - name: Prometheus
-    uid: flowbank-prometheus
+    uid: bankingsim-prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090

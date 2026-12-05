@@ -20,7 +20,7 @@ export function AuthPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = `${mode === 'login' ? 'Accedi' : 'Crea un account'} · FlowBank One`;
+    document.title = `${mode === 'login' ? 'Accedi' : 'Crea un account'} · Banking Simulator`;
   }, [mode]);
 
   async function submit(event: FormEvent) {
@@ -46,7 +46,7 @@ export function AuthPage() {
       const locked = error instanceof ApiError && error.code === 'LOGIN_TEMPORARILY_LOCKED' && error.retryAfterSeconds;
       setFailure(
         locked
-          ? `Troppi tentativi non riusciti: l’accesso è sospeso per circa ${Math.ceil(error.retryAfterSeconds! / 60)} minuti.`
+          ? `Troppi tentativi non riusciti: l’accesso è sospeso per circa ${Math.ceil(error.retryAfterSeconds / 60)} minuti.`
           : error instanceof Error
             ? error.message
             : 'Errore imprevisto.',
@@ -61,7 +61,7 @@ export function AuthPage() {
       <aside className="relative hidden overflow-hidden bg-navy-900 p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="relative flex items-center gap-3">
           <BrandMark />
-          <span className="font-display text-lg font-bold tracking-tight">FlowBank One</span>
+          <span className="font-display text-lg font-bold tracking-tight">Banking Simulator</span>
         </div>
         <div className="relative">
           <p className="max-w-md font-display text-4xl leading-[1.1] font-bold tracking-tight">
@@ -86,21 +86,21 @@ export function AuthPage() {
             </div>
           </figure>
         </div>
-        <p className="relative text-xs text-white/50">Banca simulata a scopo dimostrativo. Nessun denaro reale.</p>
+        <p className="relative text-xs text-white/50">Simulatore bancario a scopo dimostrativo. Nessun denaro reale.</p>
       </aside>
 
       <main className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <BrandMark />
-            <span className="font-display text-lg font-bold tracking-tight text-ink-900">FlowBank One</span>
+            <span className="font-display text-lg font-bold tracking-tight text-ink-900">Banking Simulator</span>
           </div>
           <h1 className="text-3xl font-bold text-ink-900">{mode === 'login' ? 'Accedi' : 'Crea un account'}</h1>
           <p className="mt-2 text-sm text-ink-500">
             {mode === 'login' ? 'Entra per vedere conti, movimenti e bonifici.' : 'Bastano nome, email e una password lunga.'}
           </p>
 
-          <form className="mt-8 space-y-5" onSubmit={submit} noValidate>
+          <form className="mt-8 space-y-5" onSubmit={(event) => void submit(event)} noValidate>
             {notice === 'expired' && mode === 'login' && !failure && (
               <Alert tone="info" title="Sessione scaduta">
                 Per sicurezza ti chiediamo di accedere di nuovo.
@@ -163,7 +163,7 @@ export function AuthPage() {
             </button>
           </p>
           <p className="mt-8 rounded-control border border-dashed border-line-strong px-4 py-3 text-center text-xs leading-relaxed text-ink-500">
-            Utente dimostrativo: <span className="font-mono text-ink-700">alice@flowbank.demo</span>
+            Utente dimostrativo: <span className="font-mono text-ink-700">alice@bankingsim.demo</span>
             <br />
             password <span className="font-mono text-ink-700">demo-password-only</span>
           </p>

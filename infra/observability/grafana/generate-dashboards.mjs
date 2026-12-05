@@ -1,4 +1,4 @@
-// Generates the two FlowBank Grafana dashboards into ./dashboards, which Grafana loads at startup.
+// Generates the two Grafana dashboards of the application into ./dashboards, which Grafana loads at startup.
 // Change the panels here, run `node infra/observability/grafana/generate-dashboards.mjs`, and commit
 // both this file and the JSON. Grafana rereads the files within 30 seconds.
 import { writeFileSync } from 'node:fs';
@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OUT = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), 'dashboards');
-const DS = { type: 'prometheus', uid: 'flowbank-prometheus' };
-const S = 'job="flowbank",stack=~"$stack"';
+const DS = { type: 'prometheus', uid: 'bankingsim-prometheus' };
+const S = 'job="bankingsim",stack=~"$stack"';
 const HTTP = `${S},uri!~"/actuator.*"`;
 
 let id = 0;
@@ -93,8 +93,8 @@ const NEVER_RUN = [{ type: 'special', options: { match: 'nan', result: { text: '
 
 const stackVariable = {
   name: 'stack', label: 'Stack', type: 'query', datasource: DS,
-  query: { query: 'label_values(up{job="flowbank"}, stack)', refId: 'StackVariable' },
-  definition: 'label_values(up{job="flowbank"}, stack)',
+  query: { query: 'label_values(up{job="bankingsim"}, stack)', refId: 'StackVariable' },
+  definition: 'label_values(up{job="bankingsim"}, stack)',
   includeAll: true, multi: true, allValue: '.*', refresh: 2, sort: 1,
   current: { selected: true, text: ['All'], value: ['$__all'] },
 };
@@ -105,7 +105,7 @@ function dashboard(uid, title, description, panels, tags) {
     timezone: 'browser', refresh: '30s', time: { from: 'now-1h', to: 'now' },
     templating: { list: [stackVariable] },
     annotations: { list: [] },
-    links: [{ type: 'dashboards', tags: ['flowbank'], asDropdown: false, title: 'FlowBank', includeVars: true, keepTime: true }],
+    links: [{ type: 'dashboards', tags: ['bankingsim'], asDropdown: false, title: 'Banking Simulator', includeVars: true, keepTime: true }],
     panels,
   };
 }
@@ -173,16 +173,16 @@ technical.push(series('Attesa di una connessione', [
 }));
 
 technical.push(newRow('Bonifici e lock'));
-technical.push(series('Durata di una registrazione (p95) per esito', [target(`histogram_quantile(0.95, sum by (le, outcome) (rate(flowbank_transfer_duration_seconds_bucket{${S}}[$__rate_interval])))`, '{{outcome}}')], {
+technical.push(series('Durata di una registrazione (p95) per esito', [target(`histogram_quantile(0.95, sum by (le, outcome) (rate(bankingsim_transfer_duration_seconds_bucket{${S}}[$__rate_interval])))`, '{{outcome}}')], {
   unit: 's', w: 8, noValue: 'Nessuna registrazione', description: 'Lock, controlli e scritture inclusi, retry dopo deadlock compreso.',
   overrides: [color('posted', 'green'), color('rejected', 'orange'), color('failed', 'red')],
 }));
 technical.push(series('Attesa dei lock sui conti', [
-  target(`histogram_quantile(0.95, sum by (le) (rate(flowbank_ledger_lock_wait_seconds_bucket{${S}}[$__rate_interval])))`, 'p95', 'A'),
-  target(`histogram_quantile(0.99, sum by (le) (rate(flowbank_ledger_lock_wait_seconds_bucket{${S}}[$__rate_interval])))`, 'p99', 'B'),
-  target(`max(flowbank_ledger_lock_wait_seconds_max{${S}})`, 'massimo', 'C'),
+  target(`histogram_quantile(0.95, sum by (le) (rate(bankingsim_ledger_lock_wait_seconds_bucket{${S}}[$__rate_interval])))`, 'p95', 'A'),
+  target(`histogram_quantile(0.99, sum by (le) (rate(bankingsim_ledger_lock_wait_seconds_bucket{${S}}[$__rate_interval])))`, 'p99', 'B'),
+  target(`max(bankingsim_ledger_lock_wait_seconds_max{${S}})`, 'massimo', 'C'),
 ], { unit: 's', w: 8, noValue: 'Nessuna registrazione', description: 'Tempo per acquisire i lock di riga dei due conti, nell\'ordine di AccountLockOrder (ADR-0005).' }));
-technical.push(series('Conti occupati (lock timeout)', [target(`sum(increase(flowbank_transfers_rejected_total{${S},reason="ACCOUNT_BUSY"}[$__rate_interval]))`, 'ACCOUNT_BUSY')], {
+technical.push(series('Conti occupati (lock timeout)', [target(`sum(increase(bankingsim_transfers_rejected_total{${S},reason="ACCOUNT_BUSY"}[$__rate_interval]))`, 'ACCOUNT_BUSY')], {
   unit: 'short', w: 8, bars: true, noValue: 'Nessuna contesa oltre il lock timeout',
   description: 'Registrazioni rifiutate perché un lock non è arrivato entro il lock_timeout: la contesa visibile al cliente.',
   overrides: [color('ACCOUNT_BUSY', 'orange')],
@@ -200,7 +200,7 @@ const technicalPanels = technical;
 id = 0; y = 0; x = 0; rowHeight = 0;
 const business = [];
 business.push(text('Come leggere questa dashboard', [
-  'Operazioni **simulate** di FlowBank One. I contatori sono in memoria in ogni istanza e ripartono da zero al riavvio:',
+  'Operazioni **simulate** di Transactional Banking Simulator. I contatori sono in memoria in ogni istanza e ripartono da zero al riavvio:',
   'i totali coprono l\'intervallo selezionato, da quando le istanze sono in esecuzione. I movimenti storici generati',
   'dalla simulazione all\'avvio compaiono con canale `SIMULATOR`. Code e riconciliazione sono lette dal database,',
   'condiviso dagli stack: per queste si mostra il massimo tra le istanze, mai la somma.',
@@ -209,49 +209,49 @@ business.push(text('Come leggere questa dashboard', [
 ].join(' '), { h: 4 }));
 
 business.push(newRow('Volumi nell\'intervallo selezionato'));
-business.push(stat('Bonifici registrati', [target(`sum(increase(flowbank_transfers_posted_total{${S}}[$__range]))`)], {
+business.push(stat('Bonifici registrati', [target(`sum(increase(bankingsim_transfers_posted_total{${S}}[$__range]))`)], {
   decimals: 0, noValue: '0', description: 'Bonifici, depositi e prelievi con commit avvenuto (mai quelli annullati da un rollback).',
 }));
-business.push(stat('Importo movimentato', [target(`sum(increase(flowbank_transfers_amount_cents_total{${S},currency="EUR"}[$__range])) / 100`)], {
+business.push(stat('Importo movimentato', [target(`sum(increase(bankingsim_transfers_amount_cents_total{${S},currency="EUR"}[$__range])) / 100`)], {
   unit: 'currencyEUR', decimals: 2, noValue: '0', description: 'Somma degli importi registrati, in euro.',
 }));
-business.push(stat('Registrazioni rifiutate', [target(`sum(increase(flowbank_transfers_rejected_total{${S}}[$__range]))`)], {
+business.push(stat('Registrazioni rifiutate', [target(`sum(increase(bankingsim_transfers_rejected_total{${S}}[$__range]))`)], {
   decimals: 0, noValue: '0', description: 'Rifiutate da una regola del ledger (fondi, stato del conto, valuta, lock).',
 }));
-business.push(stat('Richieste riproposte', [target(`sum(increase(flowbank_idempotency_replays_total{${S}}[$__range]))`)], {
+business.push(stat('Richieste riproposte', [target(`sum(increase(bankingsim_idempotency_replays_total{${S}}[$__range]))`)], {
   decimals: 0, noValue: '0', description: 'Risposte restituite da una chiave di idempotenza già usata: retry dei client.',
 }));
 
 business.push(newRow('Andamento'));
-business.push(series('Registrazioni al minuto per tipo', [target(`sum by (type) (rate(flowbank_transfers_posted_total{${S}}[$__rate_interval])) * 60`, '{{type}}')], {
+business.push(series('Registrazioni al minuto per tipo', [target(`sum by (type) (rate(bankingsim_transfers_posted_total{${S}}[$__rate_interval])) * 60`, '{{type}}')], {
   unit: 'short', w: 8, stack: true, noValue: 'Nessuna registrazione',
 }));
-business.push(series('Importi per canale', [target(`sum by (channel) (increase(flowbank_transfers_amount_cents_total{${S},currency="EUR"}[$__rate_interval])) / 100 > 0`, '{{channel}}')], {
+business.push(series('Importi per canale', [target(`sum by (channel) (increase(bankingsim_transfers_amount_cents_total{${S},currency="EUR"}[$__rate_interval])) / 100 > 0`, '{{channel}}')], {
   unit: 'currencyEUR', w: 8, bars: true, stack: true, noValue: 'Nessuna registrazione',
 }));
-business.push(series('Rifiuti per motivo', [target(`sum by (reason) (increase(flowbank_transfers_rejected_total{${S}}[$__rate_interval])) > 0`, '{{reason}}')], {
+business.push(series('Rifiuti per motivo', [target(`sum by (reason) (increase(bankingsim_transfers_rejected_total{${S}}[$__rate_interval])) > 0`, '{{reason}}')], {
   unit: 'short', w: 8, bars: true, stack: true, noValue: 'Nessun rifiuto',
 }));
 
 business.push(newRow('Elaborazione degli eventi (outbox)'));
-business.push(stat('Consegne in attesa', [target(`max by (handler) (flowbank_outbox_pending{${S}})`, '{{handler}}')], {
+business.push(stat('Consegne in attesa', [target(`max by (handler) (bankingsim_outbox_pending{${S}})`, '{{handler}}')], {
   decimals: 0, textMode: 'value_and_name', description: 'Per consumatore. Letto dalla tabella outbox_delivery.',
   thresholds: [{ color: 'green', value: null }, { color: 'orange', value: 100 }],
   mappings: [{ type: 'special', options: { match: 'nan', result: { text: 'Database non leggibile', color: 'red' } } }],
 }));
-business.push(stat('Consegne abbandonate (DEAD)', [target(`max by (handler) (flowbank_outbox_dead{${S}})`, '{{handler}}')], {
+business.push(stat('Consegne abbandonate (DEAD)', [target(`max by (handler) (bankingsim_outbox_dead{${S}})`, '{{handler}}')], {
   decimals: 0, textMode: 'value_and_name', colorMode: 'background',
   description: 'Fallite 10 volte: servono l\'analisi e l\'intervento di un operatore.',
   thresholds: [{ color: 'green', value: null }, { color: 'red', value: 1 }],
   mappings: [{ type: 'special', options: { match: 'nan', result: { text: 'Database non leggibile', color: 'red' } } }],
 }));
-business.push(series('Ritardo dell\'evento più vecchio in attesa', [target(`max by (handler) (flowbank_outbox_oldest_pending_age_seconds{${S}})`, '{{handler}}')], {
+business.push(series('Ritardo dell\'evento più vecchio in attesa', [target(`max by (handler) (bankingsim_outbox_oldest_pending_age_seconds{${S}})`, '{{handler}}')], {
   unit: 's', w: 12, min: 0, description: '0 con la coda vuota. Cresce se il worker è fermo o un consumatore fallisce.',
 }));
-business.push(series('Ritardo di consegna (p95)', [target(`histogram_quantile(0.95, sum by (le, handler) (rate(flowbank_outbox_lag_seconds_bucket{${S}}[$__rate_interval])))`, '{{handler}}')], {
+business.push(series('Ritardo di consegna (p95)', [target(`histogram_quantile(0.95, sum by (le, handler) (rate(bankingsim_outbox_lag_seconds_bucket{${S}}[$__rate_interval])))`, '{{handler}}')], {
   unit: 's', w: 12, noValue: 'Nessuna consegna', description: 'Dal fatto alla sua elaborazione da parte del consumatore (NFR-P4).',
 }));
-business.push(series('Consegne per esito', [target(`sum by (handler, outcome) (increase(flowbank_outbox_deliveries_total{${S}}[$__rate_interval])) > 0`, '{{handler}} {{outcome}}')], {
+business.push(series('Consegne per esito', [target(`sum by (handler, outcome) (increase(bankingsim_outbox_deliveries_total{${S}}[$__rate_interval])) > 0`, '{{handler}} {{outcome}}')], {
   unit: 'short', w: 24, h: 7, bars: true, stack: true, noValue: 'Nessuna consegna',
   overrides: [
     { matcher: { id: 'byRegexp', options: '.* done$' }, properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: 'green' } }] },
@@ -261,26 +261,26 @@ business.push(series('Consegne per esito', [target(`sum by (handler, outcome) (i
 }));
 
 business.push(newRow('Riconciliazione'));
-business.push(stat('Discrepanze nell\'ultima esecuzione', [target(`max(flowbank_reconciliation_mismatches{${S}})`)], {
+business.push(stat('Discrepanze nell\'ultima esecuzione', [target(`max(bankingsim_reconciliation_mismatches{${S}})`)], {
   decimals: 0, colorMode: 'background', mappings: NEVER_RUN, w: 8,
   description: 'Dall\'ultima riga di ledger.reconciliation_run. Qualunque valore sopra zero va indagato: la riconciliazione non corregge nulla.',
   thresholds: [{ color: 'green', value: null }, { color: 'red', value: 1 }],
 }));
-business.push(stat('Ultima esecuzione', [target(`min(flowbank_reconciliation_last_run_age_seconds{${S}})`)], {
+business.push(stat('Ultima esecuzione', [target(`min(bankingsim_reconciliation_last_run_age_seconds{${S}})`)], {
   unit: 'dtdurations', mappings: NEVER_RUN, w: 8, description: 'Tempo trascorso dalla fine dell\'ultima esecuzione.',
 }));
-business.push(stat('Esecuzioni nell\'intervallo', [target(`sum by (status) (increase(flowbank_reconciliation_runs_total{${S}}[$__range]))`, '{{status}}')], {
+business.push(stat('Esecuzioni nell\'intervallo', [target(`sum by (status) (increase(bankingsim_reconciliation_runs_total{${S}}[$__range]))`, '{{status}}')], {
   decimals: 0, w: 8, textMode: 'value_and_name', noValue: 'Nessuna esecuzione',
   description: 'Contate in memoria da queste istanze. Oggi la riconciliazione gira solo all\'avvio, prima del primo scrape: increase() non la vede, mentre i due riquadri accanto la mostrano perché leggono la tabella. Endpoint operatore e job pianificato sono di M7.',
 }));
 
 business.push(newRow('Accessi'));
-business.push(series('Accessi per esito', [target(`sum by (outcome) (increase(flowbank_auth_logins_total{${S}}[$__rate_interval])) > 0`, '{{outcome}}')], {
+business.push(series('Accessi per esito', [target(`sum by (outcome) (increase(bankingsim_auth_logins_total{${S}}[$__rate_interval])) > 0`, '{{outcome}}')], {
   unit: 'short', w: 16, bars: true, stack: true, noValue: 'Nessun accesso',
   description: 'Un aumento di INVALID_CREDENTIALS e LOCKED indica tentativi di indovinare le password; BUSY un pool di hashing troppo piccolo.',
   overrides: [color('SUCCEEDED', 'green'), color('INVALID_CREDENTIALS', 'orange'), color('LOCKED', 'red'), color('BUSY', 'purple')],
 }));
-business.push(stat('Riuso di refresh token', [target(`sum(increase(flowbank_auth_refreshes_total{${S},outcome="REUSE_DETECTED"}[$__range]))`)], {
+business.push(stat('Riuso di refresh token', [target(`sum(increase(bankingsim_auth_refreshes_total{${S},outcome="REUSE_DETECTED"}[$__range]))`)], {
   decimals: 0, w: 8, h: 8, colorMode: 'background', noValue: '0',
   description: 'Un refresh token presentato da due parti: la sessione viene revocata (ADR-0008).',
   thresholds: [{ color: 'green', value: null }, { color: 'red', value: 1 }],
@@ -298,10 +298,10 @@ business.push(text('Cosa questa dashboard non mostra, e perché', [
 ].join('\n'), { h: 7 }));
 
 const out = [
-  ['flowbank-technical.json', dashboard('flowbank-technical', 'FlowBank — Tecnico',
-    'Traffico HTTP, pool di connessioni, durata delle registrazioni e contesa sui lock.', technicalPanels, ['flowbank'])],
-  ['flowbank-business.json', dashboard('flowbank-business', 'FlowBank — Operazioni',
-    'Bonifici simulati, importi, elaborazione degli eventi, riconciliazione e accessi.', business, ['flowbank'])],
+  ['bankingsim-technical.json', dashboard('bankingsim-technical', 'Banking Simulator — Tecnico',
+    'Traffico HTTP, pool di connessioni, durata delle registrazioni e contesa sui lock.', technicalPanels, ['bankingsim'])],
+  ['bankingsim-business.json', dashboard('bankingsim-business', 'Banking Simulator — Operazioni',
+    'Bonifici simulati, importi, elaborazione degli eventi, riconciliazione e accessi.', business, ['bankingsim'])],
 ];
 for (const [name, json] of out) {
   writeFileSync(join(OUT, name), JSON.stringify(json, null, 2) + '\n');

@@ -2,21 +2,20 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, CircleCheck, Hourglass, Info, ReceiptText, Send, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { useSearchParams } from 'react-router';
-import { ApiError, NetworkError } from '../../shared/api/client';
+import { ApiError } from '../../shared/api/client';
 import type { Account, CreateTransferRequest, Payee, Transfer } from '../../shared/api/types';
 import { CATEGORIES, categoryOf } from '../../shared/categories';
 import { formatAccountNumber, isValidAccountNumber, normalizeAccountNumber } from '../../shared/money/accountNumber';
 import { formatMoney, fromMinor, parseAmount, toMinor } from '../../shared/money/money';
-import { isFinalStatus, removePending, savePending } from '../../shared/pending/pendingOperations';
 import { formatDateTime } from '../../shared/time/rome';
 import { Alert, Amount, Button, ButtonLink, Card, CopyButton, EmptyState, Field, Input, Select, Skeleton, Stepper, cn } from '../../shared/ui';
 import { useAccounts } from '../accounts/queries';
 import { useAuth } from '../auth/AuthContext';
 import { PENDING_LABELS, PendingOperationsPanel } from './PendingOperationsPanel';
+import { MAX_ATTEMPTS, sendTransfer } from './sendTransfer';
 import { usePendingOperations } from './usePendingOperations';
 
 const STEPS = ['Dati', 'Verifica', 'Conferma', 'Esito'];
-const MAX_ATTEMPTS = 3;
 // A customer sends money for these reasons; a salary is something received.
 const FORM_CATEGORIES = CATEGORIES.filter((category) => category.code !== 'SALARY');
 
@@ -134,37 +133,20 @@ export function TransferPage() {
   async function send(request: CreateTransferRequest) {
     if (!user || inFlight.current) return;
     inFlight.current = true;
-    const key = crypto.randomUUID();
-    savePending(localStorage, user.id, { key, operation: 'transfers.create', createdAt: Date.now() });
     try {
-      for (let number = 1; number <= MAX_ATTEMPTS; number++) {
-        setAttempt(number);
-        try {
-          const response = await client.request<Transfer>('/api/v1/transfers', {
-            method: 'POST',
-            headers: { 'Idempotency-Key': key },
-            body: JSON.stringify(request),
-          });
-          removePending(localStorage, user.id, key);
-          await queryClient.invalidateQueries({ queryKey: ['accounts'] });
-          setStep({ name: 'done', transfer: response.body });
-          return;
-        } catch (error) {
-          if (error instanceof ApiError && isFinalStatus(error.status)) {
-            // A final refusal: nothing moved, the operation is over.
-            removePending(localStorage, user.id, key);
-            setFailure(error.message);
-            setStep({ name: 'form' });
-            return;
-          }
-          const retryable = error instanceof NetworkError || (error instanceof ApiError && [409, 503].includes(error.status));
-          if (!retryable || number === MAX_ATTEMPTS) break;
-          await new Promise((resolve) => setTimeout(resolve, 1000 * number));
-        }
+      const outcome = await sendTransfer(request, { client, storage: localStorage, userId: user.id, onAttempt: setAttempt });
+      if (outcome.kind === 'done') {
+        await queryClient.invalidateQueries({ queryKey: ['accounts'] });
+        setStep({ name: 'done', transfer: outcome.transfer });
+      } else if (outcome.kind === 'refused') {
+        // A final refusal: nothing moved, the operation is over.
+        setFailure(outcome.message);
+        setStep({ name: 'form' });
+      } else {
+        // No final answer. The record stays; the outcome is checked, the transfer is not sent again.
+        setStep({ name: 'uncertain', key: outcome.key });
+        pending.refresh();
       }
-      // No final answer. The record stays; the outcome is checked, the transfer is not sent again.
-      setStep({ name: 'uncertain', key });
-      pending.refresh();
     } finally {
       inFlight.current = false;
       setAttempt(0);
@@ -219,8 +201,8 @@ export function TransferPage() {
 
       {step.name === 'form' && (
         <Card className="p-6 sm:p-8">
-          <form className="space-y-5" onSubmit={review} noValidate>
-            <StepHeading ref={stepHeading} title="Dati del bonifico" subtitle="Bonifico immediato in euro verso un conto FlowBank." />
+          <form className="space-y-5" onSubmit={(event) => void review(event)} noValidate>
+            <StepHeading ref={stepHeading} title="Dati del bonifico" subtitle="Bonifico immediato in euro verso un conto del simulatore." />
 
             <Field label="Dal conto">
               <Select value={source.id} onChange={(event) => setSourceAccountId(event.target.value)}>
@@ -446,8 +428,8 @@ function ReviewStep({
   payee: Payee;
   source: Account;
   ownAccount: boolean;
-  onBack(): void;
-  onContinue(): void;
+  onBack: () => void;
+  onContinue: () => void;
 }) {
   const after = toMinor(source.balance.amount) - toMinor(request.amount.amount);
   const category = categoryOf(request.category);
@@ -520,7 +502,7 @@ function Receipt({
   ref: Ref<HTMLHeadingElement>;
   transfer: Transfer;
   accounts: Account[];
-  onNew(): void;
+  onNew: () => void;
   verified?: boolean;
 }) {
   const sourceAccount = accounts.find((account) => account.accountNumber === transfer.source.accountNumber);

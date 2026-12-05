@@ -1,6 +1,6 @@
 # Documentation
 
-The design of FlowBank One was written before the code and kept up to date with it. The documents are
+The design of Transactional Banking Simulator was written before the code and kept up to date with it. The documents are
 in Italian, except the architecture overview and this index. Where a document and the code disagree,
 the code and its tests are the reference; known gaps are listed in the
 [README](../README.md#known-limitations).

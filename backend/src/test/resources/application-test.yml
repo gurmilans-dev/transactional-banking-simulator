@@ -1,6 +1,6 @@
 # Profile "test": the integration tests (@IntegrationTest), against a PostgreSQL container.
 
-flowbank:
+bankingsim:
   identity:
     # Argon2id stays Argon2id, but cheap: the tests compute many hashes (IMPLEMENTATION_PLAN, M2 risks).
     argon2:

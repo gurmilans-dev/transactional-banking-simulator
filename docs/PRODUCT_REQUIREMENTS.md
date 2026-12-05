@@ -1,12 +1,12 @@
-# FlowBank One — Product Requirements
+# Transactional Banking Simulator — Product Requirements
 
 > **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
 >
 > **Documenti collegati:** [Architettura](SOFTWARE_ARCHITECTURE.md) · [Modello di dominio](DOMAIN_MODEL.md) · [Specifica API](API_SPECIFICATION.md) · [Piano di implementazione](IMPLEMENTATION_PLAN.md) · [Questioni di progettazione](DESIGN_ISSUES.md) · [ADR](adr/README.md)
 
-## 1. Che cos'è FlowBank One
+## 1. Che cos'è Transactional Banking Simulator
 
-FlowBank One è una piattaforma di digital banking **simulata**. Gestisce utenti, conti, trasferimenti di denaro fittizio, analisi delle spese, budget, notifiche e una sezione operativa per il back-office.
+Transactional Banking Simulator è una piattaforma di digital banking **simulata**. Gestisce utenti, conti, trasferimenti di denaro fittizio, analisi delle spese, budget, notifiche e una sezione operativa per il back-office.
 
 Il prodotto ha due committenti con esigenze diverse:
 
@@ -15,7 +15,7 @@ Il prodotto ha due committenti con esigenze diverse:
 
 Quando le due esigenze sono in conflitto, vince la correttezza del nucleo contabile: una funzione in meno è accettabile, un saldo sbagliato no.
 
-### 1.1 Che cosa FlowBank One non è
+### 1.1 Che cosa Transactional Banking Simulator non è
 
 - Non è una banca reale. Non muove denaro vero e non si collega a circuiti di pagamento (SEPA, carte, PagoPA).
 - Non soddisfa né dichiara di soddisfare requisiti normativi (PSD2, antiriciclaggio, GDPR, vigilanza). Dove il progetto imita una pratica bancaria reale, lo fa a scopo didattico.

@@ -47,6 +47,6 @@ CREATE INDEX outbox_delivery_pending_idx ON platform.outbox_delivery (handler, n
 
 -- Events are never changed. A delivery changes only in its progress columns: which event it is and
 -- for which consumer cannot be rewritten.
-GRANT SELECT, INSERT ON platform.outbox_event TO flowbank_app;
-GRANT SELECT, INSERT ON platform.outbox_delivery TO flowbank_app;
-GRANT UPDATE (status, attempts, next_attempt_at, last_error, processed_at) ON platform.outbox_delivery TO flowbank_app;
+GRANT SELECT, INSERT ON platform.outbox_event TO bankingsim_app;
+GRANT SELECT, INSERT ON platform.outbox_delivery TO bankingsim_app;
+GRANT UPDATE (status, attempts, next_attempt_at, last_error, processed_at) ON platform.outbox_delivery TO bankingsim_app;

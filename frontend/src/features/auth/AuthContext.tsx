@@ -9,13 +9,13 @@ interface Auth {
   restoring: boolean;
   /** Why the person is back on the login page without having asked to sign out, if that is the case. */
   notice: SignedOutNotice | null;
-  login(email: string, password: string): Promise<void>;
-  register(email: string, password: string, fullName: string): Promise<void>;
-  logout(): Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, fullName: string) => Promise<void>;
+  logout: () => Promise<void>;
   /** Replaces the profile after the person edited it. */
-  setUser(user: User): void;
+  setUser: (user: User) => void;
   /** After a password change every session is over on the server: ends this one here too, saying why. */
-  endSession(notice: SignedOutNotice): Promise<void>;
+  endSession: (notice: SignedOutNotice) => Promise<void>;
 }
 
 export type SignedOutNotice = 'expired' | 'passwordChanged';
@@ -31,12 +31,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // After a reload the access token (kept only in memory) is gone: the HttpOnly cookie renews it.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         if (await client.renew()) {
           const me = await client.request<User>('/api/v1/me');
           if (!cancelled) setUser(me.body);
         }
+      } catch {
+        // Server unreachable or session unusable: the login page, as without a cookie. Not an unhandled rejection.
       } finally {
         if (!cancelled) setRestoring(false);
       }

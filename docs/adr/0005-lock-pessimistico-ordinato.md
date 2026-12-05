@@ -62,7 +62,7 @@ Per le entità a bassa contesa (budget) si usa il lock ottimistico (`@Version`);
 - Test di concorrenza su PostgreSQL reale con interleaving forzato: RC-01, RC-02, RC-03, RC-06, con riconciliazione finale.
 - RC-03 esteso: dopo le letture preliminari il persistence context non contiene alcun `Account`.
 - Test del tempo massimo: lock tenuto dal test oltre il limite → `ACCOUNT_BUSY` entro il tempo previsto.
-- Metrica dell'attesa dei lock (`flowbank.ledger.lock.wait`) e scenario k6 su un conto molto usato (M10).
+- Metrica dell'attesa dei lock (`bankingsim.ledger.lock.wait`) e scenario k6 su un conto molto usato (M10).
 - Revisione: le query con lock sui conti sono definite solo nel repository dei conti e usate solo dal componente di ordinamento.
 
 ## Note di implementazione

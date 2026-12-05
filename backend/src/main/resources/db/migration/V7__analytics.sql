@@ -34,4 +34,4 @@ CREATE INDEX movement_user_day_idx ON analytics.movement (user_id, booked_on);
 -- A reversal looks up the movement it reverses.
 CREATE INDEX movement_transfer_idx ON analytics.movement (transfer_id);
 
-GRANT SELECT, INSERT, DELETE ON analytics.movement TO flowbank_app;
+GRANT SELECT, INSERT, DELETE ON analytics.movement TO bankingsim_app;

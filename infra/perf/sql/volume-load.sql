@@ -1,7 +1,7 @@
 -- Volume loader (M10, FR-SI-03, DI-31): millions of coherent ledger entries in the load-test database,
 -- for the execution plans of the statement and of the analytics (NFR-P1, NFR-P2, DI-30).
 --
---   docker exec -i flowbank-perf-perf-db-1 psql -U postgres -d flowbank -v ON_ERROR_STOP=1 \
+--   docker exec -i bankingsim-perf-perf-db-1 psql -U postgres -d bankingsim -v ON_ERROR_STOP=1 \
 --       -v transfers=2500000 -v batch=250000 < infra/perf/sql/volume-load.sql
 --
 -- A path different from the application's (implementation plan M8, risks): set-based SQL instead of one
@@ -10,7 +10,7 @@
 -- else: no outbox event, no audit entry, no idempotency key. Every constraint stays on, the deferred
 -- trigger INV-01 included, and its cost is measured: it runs at each COMMIT.
 --
--- Refuses to start (DI-31) on a database without the mark, and while a FlowBank backend is connected:
+-- Refuses to start (DI-31) on a database without the mark, and while a backend of the application is connected:
 -- it reserves entry identifiers and account sequences that a running application would also use.
 --
 -- The data, deterministic (same input, same rows):
@@ -29,12 +29,12 @@ SELECT set_config('volume.transfers', :'transfers', false), set_config('volume.b
 
 DO $$
 BEGIN
-    IF coalesce(current_setting('flowbank.environment', true), '') <> 'perf' THEN
+    IF coalesce(current_setting('bankingsim.environment', true), '') <> 'perf' THEN
         RAISE EXCEPTION 'Refusing to load: this database is not marked as a performance database (DI-31).';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_stat_activity
-               WHERE datname = current_database() AND application_name = 'flowbank-backend') THEN
-        RAISE EXCEPTION 'Refusing to load: a FlowBank backend is connected to this database. Stop it first (DI-31).';
+               WHERE datname = current_database() AND application_name = 'bankingsim-backend') THEN
+        RAISE EXCEPTION 'Refusing to load: a backend of the application is connected to this database. Stop it first (DI-31).';
     END IF;
     IF EXISTS (SELECT 1 FROM ledger.account WHERE display_name = 'vol-whale') THEN
         RAISE EXCEPTION 'Refusing to load: the volume is already there. Recreate the database to load again.';

@@ -55,7 +55,7 @@ export function isFinalStatus(status: number): boolean {
   return (status >= 200 && status < 300) || (status >= 400 && status < 500 && ![401, 409, 429].includes(status));
 }
 
-const storageKey = (userId: string) => `flowbank.pending.${userId}`;
+const storageKey = (userId: string) => `bankingsim.pending.${userId}`;
 
 export function loadPending(storage: Storage, userId: string): PendingRecord[] {
   try {

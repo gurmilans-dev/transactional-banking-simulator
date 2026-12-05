@@ -8,7 +8,7 @@ import http from 'k6/http';
 import { BASE, STOP_ON_UNEXPECTED, SUMMARY_STATS, auth, currentMonth, range, record, session, user } from './lib.js';
 
 const USERS = 100;
-const PASSWORD = __ENV.FLOWBANK_PERF_PASSWORD || 'perf-password-only';
+const PASSWORD = __ENV.BANKINGSIM_PERF_PASSWORD || 'perf-password-only';
 
 const reads = (rate, duration, startTime, maxVUs = 200) => ({
   executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration, startTime,

@@ -127,7 +127,7 @@ function AccountCard({ account }: { account: Account }) {
  * the person confirms and kept for a retry of the same request; changing a field makes it a new
  * operation with a new key.
  */
-function OpenAccountForm({ onClose }: { onClose(): void }) {
+function OpenAccountForm({ onClose }: { onClose: () => void }) {
   const { client } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();

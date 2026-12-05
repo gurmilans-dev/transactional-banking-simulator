@@ -17,7 +17,7 @@ Le race condition, inoltre, si manifestano solo con certi ordini degli eventi. U
 - I test di integrazione, di concorrenza e dell'API girano su **PostgreSQL reale avviato da Testcontainers**, della stessa versione usata in sviluppo.
 - **Un container condiviso** per l'intera esecuzione della suite, per contenere i tempi.
 - **Isolamento tra test con la pulizia dei dati**, eseguita dall'utente proprietario, oppure con dati unici per test. Non con `@Transactional` sui test.
-- L'applicazione di test si collega come **`flowbank_app`**, Flyway come **`flowbank_owner`**: gli stessi utenti e privilegi dell'esecuzione reale, con credenziali configurate esplicitamente.
+- L'applicazione di test si collega come **`bankingsim_app`**, Flyway come **`bankingsim_owner`**: gli stessi utenti e privilegi dell'esecuzione reale, con credenziali configurate esplicitamente.
 
 **Tecniche.**
 
@@ -82,7 +82,7 @@ Le race condition, inoltre, si manifestano solo con certi ordini degli eventi. U
     - **usate da un'altra connessione** (per esempio dall'applicazione): DDL ed eventuali `GRANT` confermati insieme in un'unica transazione. Una modifica non confermata, anche al catalogo, è invisibile alle altre sessioni, che non troverebbero la tabella (`42P01`). Nomi unici per ogni test; rimozione da parte del proprietario in un blocco `finally`, con `lock_timeout` così che la rimozione fallisca invece di restare in attesa;
   - istruzioni che devono fallire eseguite su connessioni dedicate (`TestDatabase`), mai sul pool dell'applicazione.
 - **Pulizia dei dati.** La pulizia delle tabelle, eseguita dal proprietario, si aggiunge in M1 insieme alle prime tabelle.
-- **Prova che il controllo funziona.** Il test che verifica che il pool si colleghi come `flowbank_app` fallisce se l'applicazione usa un utente con più poteri. Verificato collegando di proposito il pool come `flowbank_owner`.
+- **Prova che il controllo funziona.** Il test che verifica che il pool si colleghi come `bankingsim_app` fallisce se l'applicazione usa un utente con più poteri. Verificato collegando di proposito il pool come `bankingsim_owner`.
 
 ## Revisioni
 

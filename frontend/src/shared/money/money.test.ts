@@ -23,7 +23,7 @@ describe('parseAmount', () => {
   it('keeps very large amounts exact, beyond what a double can represent', () => {
     const parsed = parseAmount('999999999999999.99');
     expect(parsed).toEqual({ ok: true, minor: 99999999999999999n, amount: '999999999999999.99' });
-    expect(Number.MAX_SAFE_INTEGER < 99999999999999999).toBe(true);
+    expect(99999999999999999n > BigInt(Number.MAX_SAFE_INTEGER)).toBe(true);
   });
 });
 

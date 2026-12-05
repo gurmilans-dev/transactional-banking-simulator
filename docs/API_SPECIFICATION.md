@@ -1,4 +1,4 @@
-# FlowBank One — API Specification
+# Transactional Banking Simulator — API Specification
 
 > **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
 >
@@ -144,6 +144,7 @@ Risposta:
 | `404 Not Found` | Risorsa del percorso inesistente o non accessibile a chi la chiede. |
 | `405 Method Not Allowed` | Metodo non supportato dalla risorsa. Include `Allow`. |
 | `409 Conflict` | Conflitto con lo stato corrente: duplicato, modifica concorrente, richiesta identica ancora in corso. |
+| `413 Content Too Large` | Corpo della richiesta oltre il limite di 64 KB. |
 | `422 Unprocessable Content` | Richiesta ben formata ma respinta da una regola di business. |
 | `429 Too Many Requests` | Limite di frequenza superato o accesso temporaneamente bloccato. |
 | `500 Internal Server Error` | Errore imprevisto. Nessun dettaglio interno nella risposta. |
@@ -157,7 +158,7 @@ Ogni errore usa il formato *Problem Details* (RFC 9457).
 
 ```json
 {
-  "type": "urn:flowbank:problem:insufficient-funds",
+  "type": "urn:bankingsim:problem:insufficient-funds",
   "title": "Insufficient funds",
   "status": 422,
   "detail": "The source account balance does not cover the requested amount.",
@@ -186,7 +187,7 @@ Errore di validazione:
 
 ```json
 {
-  "type": "urn:flowbank:problem:validation-failed",
+  "type": "urn:bankingsim:problem:validation-failed",
   "title": "Request validation failed",
   "status": 400,
   "instance": "/api/v1/transfers",
@@ -223,6 +224,7 @@ Errore di validazione:
 | `CONCURRENT_MODIFICATION` | 409 | La risorsa è cambiata dopo la lettura del client. |
 | `IDEMPOTENCY_IN_PROGRESS` | 409 | Una richiesta con la stessa chiave è ancora in corso. |
 | `TRANSFER_ALREADY_REVERSED` | 409 | Il trasferimento è già stato stornato. |
+| `PAYLOAD_TOO_LARGE` | 413 | Corpo della richiesta oltre il limite di 64 KB ([§13](#13-limiti-di-frequenza)). |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Chiave già usata con un contenuto diverso. |
 | `SOURCE_ACCOUNT_NOT_FOUND` | 422 | Conto ordinante inesistente o non dell'utente. |
 | `DESTINATION_ACCOUNT_NOT_FOUND` | 422 | Nessun conto con quel numero. |
@@ -824,7 +826,7 @@ I limiti sono applicati dal reverse proxy, per indirizzo IP. I valori sono inizi
 
 Al superamento: `429 RATE_LIMITED` con `Retry-After`. Il blocco dopo 5 accessi falliti è un meccanismo distinto, per utente, gestito dall'applicazione.
 
-Limite alla dimensione del corpo delle richieste: 64 KB.
+Limite alla dimensione del corpo delle richieste: 64 KB. Lo applica anche l'applicazione, indipendentemente dal proxy: oltre il limite risponde `413 PAYLOAD_TOO_LARGE`, sia con `Content-Length` dichiarato sia con un corpo a lunghezza indefinita (`chunked`).
 
 ## 14. Contratto OpenAPI
 

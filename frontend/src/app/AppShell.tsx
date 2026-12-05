@@ -26,7 +26,7 @@ function initials(fullName: string): string {
   return (first + last).toUpperCase() || '?';
 }
 
-const COMPACT_NAV_KEY = 'flowbank.nav.compact';
+const COMPACT_NAV_KEY = 'bankingsim.nav.compact';
 
 /**
  * Whether the desktop sidebar is reduced to its icons. A preference of this browser, so local
@@ -72,7 +72,7 @@ export function AppShell() {
   // stays at the start of the document, where the first Tab finds the link that skips the navigation.
   // Comparing paths, rather than counting renders, also holds when React runs an effect twice.
   useEffect(() => {
-    document.title = `${title} · FlowBank One`;
+    document.title = `${title} · Banking Simulator`;
     if (shownPath.current === pathname) return;
     shownPath.current = pathname;
     window.scrollTo(0, 0);
@@ -103,10 +103,10 @@ export function AppShell() {
           to="/"
           // Inset ring: the link fills the width of the sidebar, which clips anything outside it.
           className={cn('flex h-16 shrink-0 items-center gap-3 px-[1.375rem] focus-visible:-outline-offset-2 focus-visible:outline-champagne-500', wide && 'lg:px-6')}
-          aria-label="FlowBank One, dashboard"
+          aria-label="Banking Simulator, dashboard"
         >
           <BrandMark />
-          <span className={cn('hidden font-display text-lg font-bold tracking-tight whitespace-nowrap', wide && 'lg:block')}>FlowBank One</span>
+          <span className={cn('hidden font-display text-lg font-bold tracking-tight whitespace-nowrap', wide && 'lg:block')}>Banking Simulator</span>
         </Link>
         <nav aria-label="Sezioni" className="flex-1 space-y-1 px-3 py-4">
           {NAV.map(({ path, label, icon: Icon }) => (
@@ -137,7 +137,7 @@ export function AppShell() {
         <div className="hidden border-t border-white/10 p-3 lg:block">
           {wide && (
             // Laid out at its final width, so it does not reflow while the sidebar opens.
-            <p className="min-w-58 px-3 pt-1 pb-3 text-xs leading-relaxed text-white/55">Banca simulata a scopo dimostrativo. Nessun denaro reale.</p>
+            <p className="min-w-58 px-3 pt-1 pb-3 text-xs leading-relaxed text-white/55">Simulatore bancario a scopo dimostrativo. Nessun denaro reale.</p>
           )}
           <button
             type="button"
@@ -155,7 +155,7 @@ export function AppShell() {
       <header className="sticky top-0 z-20 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <Link to="/" className="md:hidden" aria-label="FlowBank One, dashboard">
+            <Link to="/" className="md:hidden" aria-label="Banking Simulator, dashboard">
               <BrandMark />
             </Link>
             <h1 ref={heading} tabIndex={-1} className="truncate text-xl font-bold text-ink-900 outline-none sm:text-2xl">

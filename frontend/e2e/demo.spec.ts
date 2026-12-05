@@ -160,7 +160,7 @@ test('a lost response is checked, never repeated as a second transfer', async ({
   expect(keys[0]).toBe(keys[1]);
   await goTo(page, 'Dashboard');
   await expect.poll(() => totalBalanceCents(page)).toBe(before - 200);
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('flowbank.pending')).map((k) => localStorage.getItem(k)))).toEqual(['[]']);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bankingsim.pending')).map((k) => localStorage.getItem(k)))).toEqual(['[]']);
   expect(problems).toEqual([]);
 });
 
@@ -336,7 +336,7 @@ test('without Web Locks, the tab that loses the race retries and stays signed in
   const answers: Promise<string>[] = [];
   context.on('response', (response) => {
     if (response.url().endsWith('/api/v1/auth/refresh')) {
-      answers.push(response.text().then((body) => `${response.status()} ${response.ok() ? '' : JSON.parse(body).code}`.trim()));
+      answers.push(response.text().then((body) => `${response.status()} ${response.ok() ? '' : (JSON.parse(body) as { code: string }).code}`.trim()));
     }
   });
 

@@ -1,7 +1,6 @@
-# FlowBank One
+# Transactional Banking Simulator
 
-A full-stack digital banking simulation that explores financial transaction integrity: a double-entry
-ledger, idempotent transfers, concurrency control, authentication, and operational observability.
+A double-entry ledger with concurrent transfers, idempotency and transactional consistency.
 
 [![Java 21](https://img.shields.io/badge/Java-21-2f5d50)](backend/pom.xml)
 [![Spring Boot 4.1](https://img.shields.io/badge/Spring%20Boot-4.1-2f5d50)](backend/pom.xml)
@@ -14,17 +13,20 @@ ledger, idempotent transfers, concurrency control, authentication, and operation
 **[Architecture](docs/ARCHITECTURE_OVERVIEW.md)** · **[Performance report](#performance-engineering)** ·
 **[Documentation](docs/README.md)** · **[Screenshots](docs/GALLERY.md)**
 
-![FlowBank One dashboard: available balance, accounts, spending by category and the latest movements](docs/assets/screenshots/dashboard.webp)
+![Dashboard of the simulator: available balance, accounts, spending by category and the latest movements](docs/assets/screenshots/dashboard.webp)
 
-> **A personal portfolio project, not a bank.** FlowBank One simulates banking operations with
-> synthetic data. It holds no real money, offers no financial service and is not affiliated with any
-> bank or financial institution, including any company with a similar name. It is not certified or
-> intended for production use.
+> **An independent demonstration project, not a bank.**
+> - It is not a bank and offers no financial service.
+> - It handles no real money: every balance and transfer lives in a local database.
+> - It is not affiliated with any bank or financial institution.
+> - Its demonstrations and tests use synthetic data only.
+> - It is not intended for production financial use.
 
 ## What it is
 
-FlowBank One is a web banking application, a React front end on a Spring Boot backend and PostgreSQL,
-built to work through the problems that make financial software harder than a CRUD application:
+The Transactional Banking Simulator is a web application, a React front end on a Spring Boot backend
+and PostgreSQL. It simulates the core of a bank's transfer system to work through the problems that
+make financial software harder than a CRUD application:
 
 - **Money must never be created, lost or moved twice.** Every transfer is a pair of ledger entries
   that must balance, and PostgreSQL rejects the commit if they do not.
@@ -34,6 +36,27 @@ built to work through the problems that make financial software harder than a CR
   blindly sent again.
 - **The behaviour under load must be measured, not assumed.** Load tests found a real bottleneck and a
   real defect; both are documented.
+
+## At a glance
+
+- **Double-entry ledger.** Every transfer is one debit and one credit entry that must sum to zero;
+  the database checks it again at commit.
+- **Transactional consistency.** The entries, the new balances, the idempotency record and the
+  outbox event of a transfer are written in one PostgreSQL transaction, or not at all.
+- **Deterministic locking.** Both accounts are locked in a fixed order, so crossed transfers queue up
+  instead of deadlocking.
+- **Idempotent transfers.** A retry with the same `Idempotency-Key` gets the first response back
+  instead of moving the money again.
+- **Concurrency handling.** Lock and statement timeouts end in a clean `503`, and the tests force the
+  dangerous interleavings instead of hoping for them.
+- **Account reconciliation.** A read-only check re-derives every balance from the entries and
+  verifies that each currency sums to zero.
+- **Automated testing.** Unit, integration (on real PostgreSQL), front-end and end-to-end suites,
+  with static analysis on every build.
+- **Observability.** Micrometer metrics, Prometheus, two Grafana dashboards generated from code, and
+  structured JSON logs with a request id.
+- **Security hardening.** Argon2id, short-lived tokens with rotating refresh tokens, least-privilege
+  database roles, security headers and a request size limit.
 
 The project was designed before it was coded: requirements, domain model, API specification,
 architecture, 14 architecture decision records (ADRs) and a register of open design issues. The work
@@ -112,6 +135,16 @@ Each item states the problem, what the code does, and where the evidence is.
 - **Read more.** [ADR-0003](docs/adr/0003-ledger-partita-doppia.md),
   [ADR-0004](docs/adr/0004-importi-in-unita-minori.md) (amounts as integers in minor units).
 
+### Account reconciliation
+
+- **Problem.** A materialised balance is only trustworthy if it can be checked against the entries
+  that produced it.
+- **What the code does.** `ReconciliationService` runs in one read-only `REPEATABLE READ`
+  transaction: it re-derives every balance from the entries, checks the running-balance chain of each
+  account and that the balances of each currency sum to zero, and records the result. It runs at the
+  end of the demo and load-test seeds; it has no schedule or endpoint yet.
+- **Evidence.** `ReconciliationIT`; every load-test scenario ended with reconciliation `PASSED`.
+
 ### Deterministic account locking
 
 - **Problem.** Two payments racing for the same balance; two transfers in opposite directions.
@@ -161,6 +194,20 @@ Each item states the problem, what the code does, and where the evidence is.
     token.
   - Playwright scenarios for two tabs renewing at once.
 - **Read more.** [ADR-0008](docs/adr/0008-autenticazione-jwt-refresh-rotation.md).
+
+### Security hardening
+
+- **What the code does.**
+  - The application connects to PostgreSQL as a role that owns nothing and has only the grants
+    written in the migrations.
+  - Every API response carries a restrictive Content Security Policy, `Referrer-Policy: no-referrer`,
+    `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`.
+  - Request bodies over 64 KB are refused with `413`, whether their length is declared or not.
+  - Errors are RFC 9457 problem details with a stable code and a request id, never a stack trace.
+  - The demo profile, whose password is published, refuses to start on anything but a loopback
+    address.
+- **Evidence.** `SecurityIT`, `RequestSizeLimitIT`, `EndpointMatrixIT`, `DatabasePrivilegesIT` and
+  `DemoSeedExposureTest`.
 
 ### Transactional outbox and an asynchronous projection
 
@@ -231,7 +278,7 @@ transfer, of the idempotency check, of authentication and of the outbox.
 
 ## Quick start
 
-These steps were run from a fresh clone on Windows 11 with Docker Desktop on 2026-11-22.
+These steps were checked from a clean copy of the repository on Windows 11 with Docker Desktop.
 
 **Prerequisites**
 
@@ -243,8 +290,8 @@ These steps were run from a fresh clone on Windows 11 with Docker Desktop on 202
 Maven is not needed: the backend ships the Maven Wrapper.
 
 ```bash
-git clone https://github.com/gurmilans-dev/flowbank-one-demo.git
-cd flowbank-one-demo
+git clone https://github.com/gurmilans-dev/transactional-banking-simulator.git
+cd transactional-banking-simulator
 
 # 1. Local settings. Development-only placeholders: change the passwords if you like.
 cp infra/.env.example infra/.env
@@ -267,9 +314,9 @@ their password is published here on purpose:
 
 | User | Password | What to look at |
 |---|---|---|
-| `alice@flowbank.demo` | `demo-password-only` | Dashboard, statement, a transfer to Bob |
-| `bob@flowbank.demo` | `demo-password-only` | The transfer received from "Alice R." |
-| `giulia@flowbank.demo` | `demo-password-only` | Spending analytics over six months of generated history |
+| `alice@bankingsim.demo` | `demo-password-only` | Dashboard, statement, a transfer to Bob |
+| `bob@bankingsim.demo` | `demo-password-only` | The transfer received from "Alice R." |
+| `giulia@bankingsim.demo` | `demo-password-only` | Spending analytics over six months of generated history |
 
 Bob's account number for a transfer is printed in the backend log (`Demo account numbers: …`).
 
@@ -291,18 +338,18 @@ and <http://127.0.0.1:8091/actuator/prometheus>.
 <details>
 <summary><b>Troubleshooting and other ports</b></summary>
 
-- **Port 5432 is taken.** Set `FLOWBANK_DB_PORT` in `infra/.env`.
+- **Port 5432 is taken.** Set `BANKINGSIM_DB_PORT` in `infra/.env`.
 - **A changed password has no effect.** The database passwords take effect only when the volume is
   created: `docker compose … down -v`, then `up` again.
 - **Refresh and logout fail.** The front end must be the only server on port 5173 (`strictPort`): the
   backend accepts refresh and logout only from `http://localhost:5173`.
 - **Run on other ports.** Keep three values aligned, for example 5180:
-  `FLOWBANK_ALLOWED_ORIGIN=http://localhost:5180 infra/scripts/run-demo-backend.sh`, then
-  `FLOWBANK_WEB_PORT=5180 npm run dev` and `FLOWBANK_E2E_URL=http://localhost:5180`.
+  `BANKINGSIM_ALLOWED_ORIGIN=http://localhost:5180 infra/scripts/run-demo-backend.sh`, then
+  `BANKINGSIM_WEB_PORT=5180 npm run dev` and `BANKINGSIM_E2E_URL=http://localhost:5180`.
 - **Run a second stack beside the first** (for example, to run the end-to-end tests without touching
   your demo data):
-  `SERVER_PORT=8081 FLOWBANK_MANAGEMENT_PORT=8092 FLOWBANK_ALLOWED_ORIGIN=http://localhost:5181 infra/scripts/run-demo-backend.sh`
-  and `FLOWBANK_WEB_PORT=5181 FLOWBANK_API_URL=http://localhost:8081 npm run dev`.
+  `SERVER_PORT=8081 BANKINGSIM_MANAGEMENT_PORT=8092 BANKINGSIM_ALLOWED_ORIGIN=http://localhost:5181 infra/scripts/run-demo-backend.sh`
+  and `BANKINGSIM_WEB_PORT=5181 BANKINGSIM_API_URL=http://localhost:8081 npm run dev`.
   Each backend needs its own management port.
 - **The analytics pages say "Analisi non disponibili su questo server".** The backend was started
   before the analytics existed: restart it after pulling new code.
@@ -313,7 +360,8 @@ and <http://127.0.0.1:8091/actuator/prometheus>.
   `cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local`. It needs keys from
   `infra/scripts/generate-dev-keys.sh`.
 - **The backend listens on 127.0.0.1 only.** To reach it from elsewhere on purpose, set
-  `FLOWBANK_SERVER_ADDRESS`. Never do that with the demo profile: its password is public.
+  `BANKINGSIM_SERVER_ADDRESS`. The demo profile refuses to start that way: its password is public
+  (replace it with `BANKINGSIM_DEMO_PASSWORD` if you really mean to).
 - **Prometheus shows the backend as DOWN on Linux.** Containers cannot reach a port bound to the
   host's `127.0.0.1` there (Docker Desktop allows it). See [development notes](docs/DEVELOPMENT.md#observability).
 
@@ -324,18 +372,21 @@ dashboards as code.
 
 ## Testing
 
-| Suite | What it covers | Command | Result on 2026-11-22 |
+| Suite | What it covers | Command | Result |
 |---|---|---|---|
-| Backend unit and architecture | domain rules, money, error mapping, metric labels, module boundaries | `cd backend && ./mvnw test` | 148 passed |
-| Backend integration | ledger constraints and concurrency, idempotency, authentication and sessions, privileges, outbox, analytics, metrics, migrations; on real PostgreSQL | `cd backend && ./mvnw verify` (runs both) | 211 passed |
-| Front end unit | money and account-number parsing, uncertain outcomes, token renewal, analytics | `cd frontend && npm run typecheck && npm test` | 38 passed |
-| End to end (Chromium) | the demo script, lost responses, double clicks, expired sessions, keyboard use, two tabs, every screen at 1440, 768 and 390 px | `cd frontend && npx playwright install chromium` once, then `FLOWBANK_E2E_URL=http://localhost:5173 npx playwright test` | 18 passed |
+| Backend unit and architecture | domain rules, money, error mapping, metric labels, module boundaries | `cd backend && ./mvnw test` | 160 passed |
+| Backend integration | ledger constraints and concurrency, idempotency, authentication and sessions, privileges, security headers and request size limit, outbox, analytics, metrics, migrations; on real PostgreSQL | `cd backend && ./mvnw verify` (runs both) | 215 passed |
+| Front end unit | money and account-number parsing, the transfer send protocol, uncertain outcomes, token renewal, analytics | `cd frontend && npm run lint && npm run typecheck && npm test` | 48 passed |
+| End to end (Chromium) | the demo script, lost responses, double clicks, expired sessions, keyboard use, two tabs, every screen at 1440, 768 and 390 px | `cd frontend && npx playwright install chromium` once, then `BANKINGSIM_E2E_URL=http://localhost:5173 npx playwright test` | 18 passed |
 
 - The end-to-end suite needs the running stack and writes transfers on the demo accounts: run it on a
-  development database. With `FLOWBANK_E2E_SHOTS=<directory>` it saves a screenshot of each screen.
+  development database. With `BANKINGSIM_E2E_SHOTS=<directory>` it saves a screenshot of each screen.
 - These are counts of passing tests, not a coverage measure: no code coverage is collected.
-- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the backend and front-end suites on
-  every pull request and every push to `main`. The end-to-end suite is not in CI.
+- Static analysis runs with the builds: `javac` lint and [Error Prone](https://errorprone.info/) on
+  every backend compilation, where a warning fails the build, and ESLint with type information in the
+  front end (`npm run lint`).
+- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the static analysis and the backend
+  and front-end suites on every pull request and every push to `main`. The end-to-end suite is not in CI.
 
 ## Performance engineering
 
@@ -419,7 +470,7 @@ All 14 decisions, with the alternatives considered: [ADR index](docs/adr/README.
 
 ## Known limitations
 
-FlowBank One is a learning and portfolio project. These limits are known and documented:
+This is a learning and portfolio project. These limits are known and documented:
 
 | Limitation | Status | Where |
 |---|---|---|
@@ -427,7 +478,7 @@ FlowBank One is a learning and portfolio project. These limits are known and doc
 | Rare statement filters on very long histories are slow | Measured; candidate index proposed | DI-30 |
 | The analytics backfill re-reads the whole ledger at every start | Measured; watermark not built | DI-27 |
 | An attacker who knows an email can keep that sign-in locked; the lockout reveals that the account exists | Documented; rate limiting planned with nginx | DI-34 |
-| No nginx, rate limiting, security headers (CSP), or container images of the application | Planned (M5), not built | [implementation plan](docs/IMPLEMENTATION_PLAN.md) |
+| No nginx reverse proxy, so no rate limiting and no Content Security Policy for the web application, and no container images of the application. The API itself sends security headers and refuses request bodies over 64 KB | Planned (M5), not built | [implementation plan](docs/IMPLEMENTATION_PLAN.md) |
 | No notifications, budgets, reversals or operator section | Planned (M6–M8), not built | implementation plan |
 | No generated OpenAPI document; the contract is the written specification | Planned | [ADR-0011](docs/adr/0011-contratto-api.md) |
 | Idempotency records have an expiry date but no cleanup job | Not built | — |
@@ -472,8 +523,13 @@ Every credential in the repository is a local placeholder, a test value, or the 
 the synthetic demo users. The JWT signing keys are generated locally and ignored by Git. To report a
 vulnerability, see [SECURITY.md](SECURITY.md).
 
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run and
+the conventions of the code base.
+
 ## License
 
 Released under the [MIT License](LICENSE). The Maven Wrapper scripts (`backend/mvnw`,
 `backend/mvnw.cmd`) come from Apache Maven and keep their Apache-2.0 headers; dependencies keep their
-own licenses.
+own licenses, summarised in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

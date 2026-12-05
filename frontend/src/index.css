@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens of FlowBank One: the single source for colour, type, radius and shadow. Components
+ * Design tokens of the Transactional Banking Simulator: the single source for colour, type, radius and shadow. Components
  * use the utilities generated from these names (text-ink-900, bg-canvas, font-display, shadow-card…),
  * never raw hex values.
  */

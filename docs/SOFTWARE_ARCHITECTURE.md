@@ -1,4 +1,4 @@
-# FlowBank One — Software Architecture
+# Transactional Banking Simulator — Software Architecture
 
 > **Stato:** bozza 1.1 · Rivista dopo la revisione indipendente della Fase 0.
 >
@@ -6,7 +6,7 @@
 
 ## 1. Sintesi
 
-FlowBank One è un **modular monolith**: un'unica applicazione Spring Boot, divisa in moduli con confini verificati da un test, che usa **PostgreSQL** come unico archivio dati. Il frontend è una SPA React servita da nginx, che fa anche da reverse proxy verso l'API: browser e API condividono la stessa origine.
+Transactional Banking Simulator è un **modular monolith**: un'unica applicazione Spring Boot, divisa in moduli con confini verificati da un test, che usa **PostgreSQL** come unico archivio dati. Il frontend è una SPA React servita da nginx, che fa anche da reverse proxy verso l'API: browser e API condividono la stessa origine.
 
 Le scelte che danno forma al sistema sono sei:
 
@@ -84,7 +84,7 @@ Tutto lo stato sta nel database. È la proprietà che rende le istanze applicati
 
 ### 5.1 Elenco dei moduli
 
-Ogni modulo è un package di primo livello sotto `com.flowbank` e possiede uno schema PostgreSQL con lo stesso nome.
+Ogni modulo è un package di primo livello sotto `io.github.gurmilansdev.bankingsim` e possiede uno schema PostgreSQL con lo stesso nome.
 
 | Modulo | Responsabilità | Dati posseduti |
 |---|---|---|
@@ -129,11 +129,11 @@ Tutti i moduli possono usare `platform` e `shared`; il diagramma mostra solo le 
 ### 5.3 Struttura interna di un modulo
 
 ```
-com.flowbank.ledger                 API pubblica: interfacce, eventi, record di scambio
-com.flowbank.ledger.web             controller REST e DTO HTTP
-com.flowbank.ledger.application     casi d'uso; qui stanno i confini transazionali
-com.flowbank.ledger.domain          entità, value object, regole e invarianti
-com.flowbank.ledger.persistence     repository e query
+io.github.gurmilansdev.bankingsim.ledger                 API pubblica: interfacce, eventi, record di scambio
+io.github.gurmilansdev.bankingsim.ledger.web             controller REST e DTO HTTP
+io.github.gurmilansdev.bankingsim.ledger.application     casi d'uso; qui stanno i confini transazionali
+io.github.gurmilansdev.bankingsim.ledger.domain          entità, value object, regole e invarianti
+io.github.gurmilansdev.bankingsim.ledger.persistence     repository e query
 ```
 
 Le dipendenze interne vanno da `web` ad `application`, da `application` a `domain` e `persistence`. Il dominio non conosce HTTP.
@@ -251,18 +251,18 @@ Lo schema evolve solo con script Flyway versionati. L'applicazione usa **due ute
 
 | Utente | Uso | Privilegi |
 |---|---|---|
-| `flowbank_owner` | Flyway, all'avvio. | Proprietario degli schemi. |
-| `flowbank_app` | Applicazione a runtime. | `SELECT`, `INSERT`, `UPDATE`, `DELETE` solo dove servono. Su `ledger_entry`, `transfer` e `audit_event` solo `SELECT` e `INSERT`. Su `account`, `UPDATE` limitato alle colonne di saldo, progressivo, stato e chiusura. |
+| `bankingsim_owner` | Flyway, all'avvio. | Proprietario degli schemi. |
+| `bankingsim_app` | Applicazione a runtime. | `SELECT`, `INSERT`, `UPDATE`, `DELETE` solo dove servono. Su `ledger_entry`, `transfer` e `audit_event` solo `SELECT` e `INSERT`. Su `account`, `UPDATE` limitato alle colonne di saldo, progressivo, stato e chiusura. |
 
 I privilegi si stabiliscono a tre livelli, ciascuno in un posto preciso:
 
 | Livello | Dove | Che cosa |
 |---|---|---|
-| Ruoli e database | Script di inizializzazione (`infra/postgres/init/`), eseguito dal superutente solo quando il volume è vuoto. Lo stesso script inizializza il database dei test. | I due utenti, senza attributi privilegiati. Il database `flowbank`, di proprietà di `flowbank_owner`. `CONNECT` solo a `flowbank_app`; nessun privilegio a `PUBLIC`, neanche le tabelle temporanee. |
-| Schemi | Migrazione `V1`. | Uno schema per modulo, di proprietà di `flowbank_owner`; `USAGE` a `flowbank_app`, mai `CREATE`. |
+| Ruoli e database | Script di inizializzazione (`infra/postgres/init/`), eseguito dal superutente solo quando il volume è vuoto. Lo stesso script inizializza il database dei test. | I due utenti, senza attributi privilegiati. Il database `bankingsim`, di proprietà di `bankingsim_owner`. `CONNECT` solo a `bankingsim_app`; nessun privilegio a `PUBLIC`, neanche le tabelle temporanee. |
+| Schemi | Migrazione `V1`. | Uno schema per modulo, di proprietà di `bankingsim_owner`; `USAGE` a `bankingsim_app`, mai `CREATE`. |
 | Oggetti | La migrazione che crea l'oggetto. | `GRANT` espliciti, solo dove servono, anche per colonna. Niente `ALTER DEFAULT PRIVILEGES`: ogni privilegio è visibile nella migrazione che lo concede. |
 
-Lo storico delle migrazioni di Flyway sta in uno schema proprio, `flyway`, su cui `flowbank_app` non ha alcun privilegio. Durante le migrazioni Flyway mette quello schema in testa al `search_path`, quindi gli script qualificano sempre i nomi degli oggetti (`ledger.account`, non `account`).
+Lo storico delle migrazioni di Flyway sta in uno schema proprio, `flyway`, su cui `bankingsim_app` non ha alcun privilegio. Durante le migrazioni Flyway mette quello schema in testa al `search_path`, quindi gli script qualificano sempre i nomi degli oggetti (`ledger.account`, non `account`).
 
 L'immutabilità delle registrazioni contabili, dell'audit e delle colonne identificative dei conti è quindi garantita dal database, non dalla disciplina del codice. Insieme alle chiavi esterne composte e al trigger differito della partita doppia ([modello di dominio](DOMAIN_MODEL.md#42-schema-ledger)), il database protegge la struttura contabile anche da difetti del codice. Il [modello di dominio](DOMAIN_MODEL.md#71-che-cosa-garantisce-chi) elenca che cosa garantisce il database e che cosa resta al servizio e alla riconciliazione. Dettagli in [ADR-0012](adr/0012-audit-sincrono-e-immutabilita.md).
 
@@ -419,22 +419,22 @@ Spring Boot Actuator espone le metriche tramite Micrometer in formato Prometheus
 
 | Metrica | Tipo | Etichette | Che cosa risponde |
 |---|---|---|---|
-| `flowbank.transfers.posted` | contatore | `type`, `channel` | Quanti trasferimenti vengono registrati? Incrementato **dopo il commit**, mai per una transazione annullata. |
-| `flowbank.transfers.amount` | contatore (centesimi) | `type`, `channel`, `currency` | Quanto denaro simulato si muove? |
-| `flowbank.transfers.rejected` | contatore | `reason` (codice di errore) | Perché vengono rifiutati? Un passo del seed già applicato non conta come rifiuto. |
-| `flowbank.transfer.duration` | timer con istogramma | `outcome` | Quanto dura la registrazione, lock inclusi? |
-| `flowbank.ledger.lock.wait` | timer con istogramma | nessuna | Quanto si aspetta per i lock sui conti? |
-| `flowbank.idempotency.replays` | contatore | `operation` | Quante richieste sono ripetizioni? |
-| `flowbank.outbox.pending` | gauge | `handler` | Quante consegne sono in attesa? |
-| `flowbank.outbox.oldest.pending.age` | gauge (secondi) | `handler` | Di quanto è in ritardo l'elaborazione asincrona? |
-| `flowbank.outbox.dead` | gauge | `handler` | Ci sono consegne abbandonate? |
-| `flowbank.outbox.deliveries` | contatore | `handler`, `outcome` | Le consegne riescono, vengono ritentate o abbandonate? |
-| `flowbank.outbox.lag` | timer con istogramma | `handler` | Quanto passa tra il fatto e la sua elaborazione (NFR-P4)? |
-| `flowbank.reconciliation.mismatches` | gauge | nessuna | L'ultima riconciliazione ha trovato scostamenti? |
-| `flowbank.reconciliation.last.run.age` | gauge (secondi) | nessuna | Da quanto non gira? |
-| `flowbank.reconciliation.runs` | contatore | `status` | Quante esecuzioni, con quale esito? |
-| `flowbank.auth.logins` | contatore | `outcome` | Ci sono picchi di accessi falliti o di blocchi? |
-| `flowbank.auth.refreshes` | contatore | `outcome` | Ci sono riusi di refresh token (ADR-0008)? |
+| `bankingsim.transfers.posted` | contatore | `type`, `channel` | Quanti trasferimenti vengono registrati? Incrementato **dopo il commit**, mai per una transazione annullata. |
+| `bankingsim.transfers.amount` | contatore (centesimi) | `type`, `channel`, `currency` | Quanto denaro simulato si muove? |
+| `bankingsim.transfers.rejected` | contatore | `reason` (codice di errore) | Perché vengono rifiutati? Un passo del seed già applicato non conta come rifiuto. |
+| `bankingsim.transfer.duration` | timer con istogramma | `outcome` | Quanto dura la registrazione, lock inclusi? |
+| `bankingsim.ledger.lock.wait` | timer con istogramma | nessuna | Quanto si aspetta per i lock sui conti? |
+| `bankingsim.idempotency.replays` | contatore | `operation` | Quante richieste sono ripetizioni? |
+| `bankingsim.outbox.pending` | gauge | `handler` | Quante consegne sono in attesa? |
+| `bankingsim.outbox.oldest.pending.age` | gauge (secondi) | `handler` | Di quanto è in ritardo l'elaborazione asincrona? |
+| `bankingsim.outbox.dead` | gauge | `handler` | Ci sono consegne abbandonate? |
+| `bankingsim.outbox.deliveries` | contatore | `handler`, `outcome` | Le consegne riescono, vengono ritentate o abbandonate? |
+| `bankingsim.outbox.lag` | timer con istogramma | `handler` | Quanto passa tra il fatto e la sua elaborazione (NFR-P4)? |
+| `bankingsim.reconciliation.mismatches` | gauge | nessuna | L'ultima riconciliazione ha trovato scostamenti? |
+| `bankingsim.reconciliation.last.run.age` | gauge (secondi) | nessuna | Da quanto non gira? |
+| `bankingsim.reconciliation.runs` | contatore | `status` | Quante esecuzioni, con quale esito? |
+| `bankingsim.auth.logins` | contatore | `outcome` | Ci sono picchi di accessi falliti o di blocchi? |
+| `bankingsim.auth.refreshes` | contatore | `outcome` | Ci sono riusi di refresh token (ADR-0008)? |
 
 Regole, verificate dai test:
 
@@ -446,7 +446,7 @@ Prometheus e Grafana girano in Docker Compose con il profilo `observability`, le
 
 ### 12.3 Salute
 
-Due sonde distinte: *liveness* (il processo è vivo) e *readiness* (può ricevere traffico, cioè raggiunge il database). Gli endpoint di Actuator stanno su una porta di gestione separata (8091, `FLOWBANK_MANAGEMENT_PORT`), legata a 127.0.0.1 (`FLOWBANK_MANAGEMENT_ADDRESS`) e non pubblicata dal reverse proxy: sulla porta dell'applicazione `/actuator/**` non esiste. Sono esposti solo `health` (con `liveness` e `readiness`, senza dettagli sui componenti) e `prometheus`; la catena di sicurezza vale anche sulla porta di gestione, quindi ogni altro endpoint risponde 401. I test d'integrazione usano un solo server su porta casuale: la porta separata è dichiarata in un documento di `application.yml` attivo per tutti i profili tranne `test`.
+Due sonde distinte: *liveness* (il processo è vivo) e *readiness* (può ricevere traffico, cioè raggiunge il database). Gli endpoint di Actuator stanno su una porta di gestione separata (8091, `BANKINGSIM_MANAGEMENT_PORT`), legata a 127.0.0.1 (`BANKINGSIM_MANAGEMENT_ADDRESS`) e non pubblicata dal reverse proxy: sulla porta dell'applicazione `/actuator/**` non esiste. Sono esposti solo `health` (con `liveness` e `readiness`, senza dettagli sui componenti) e `prometheus`; la catena di sicurezza vale anche sulla porta di gestione, quindi ogni altro endpoint risponde 401. I test d'integrazione usano un solo server su porta casuale: la porta separata è dichiarata in un documento di `application.yml` attivo per tutti i profili tranne `test`.
 
 Lo spegnimento è ordinato (NFR-R3): su SIGTERM il server smette di accettare richieste e lascia finire quelle in corso per al massimo 20 secondi per fase; lo scheduler attende fino a 10 secondi che una consegna dell'outbox in corso faccia commit. Una consegna interrotta viene annullata e ripresa al riavvio.
 

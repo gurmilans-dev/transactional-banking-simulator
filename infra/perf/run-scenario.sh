@@ -19,16 +19,16 @@ scenario="${1:?usage: run-scenario.sh <scenario> [tag]}"
 # Letters and digits only: the tag goes into transfer descriptions, where '-' separates the key.
 tag="${2:-$(date +%Y%m%d%H%M%S)}"
 k6="${K6:-k6}"
-management="${FLOWBANK_PERF_MANAGEMENT_URL:-http://127.0.0.1:8093}"
-prometheus="${FLOWBANK_PROMETHEUS_URL:-http://127.0.0.1:9090}"
-db="flowbank-perf-perf-db-1"
+management="${BANKINGSIM_PERF_MANAGEMENT_URL:-http://127.0.0.1:8093}"
+prometheus="${BANKINGSIM_PROMETHEUS_URL:-http://127.0.0.1:9090}"
+db="bankingsim-perf-perf-db-1"
 out="$root/infra/perf/results/$tag-$scenario"
 mkdir -p "$out"
 
-sql() { docker exec -i "$db" psql -U postgres -d flowbank -v ON_ERROR_STOP=1 "$@"; }
+sql() { docker exec -i "$db" psql -U postgres -d bankingsim -v ON_ERROR_STOP=1 "$@"; }
 
 # Only ever the load-test database (DI-31): the run stops here on any database without the mark.
-if [[ "$(sql -Atc "SELECT current_setting('flowbank.environment', true)")" != "perf" ]]; then
+if [[ "$(sql -Atc "SELECT current_setting('bankingsim.environment', true)")" != "perf" ]]; then
     echo "The database of $db is not marked as a performance database: refusing to run." >&2
     exit 1
 fi
@@ -43,7 +43,7 @@ cpu_before="$(cgroup)"
 start="$(date +%s)"
 
 set +e
-FLOWBANK_PERF_RUN="$tag" "$k6" run --quiet --out "csv=$out/k6.csv.gz" "$root/infra/perf/k6/$scenario.js" 2>&1 | tee "$out/k6.log"
+BANKINGSIM_PERF_RUN="$tag" "$k6" run --quiet --out "csv=$out/k6.csv.gz" "$root/infra/perf/k6/$scenario.js" 2>&1 | tee "$out/k6.log"
 k6_status=${PIPESTATUS[0]}
 set -e
 
@@ -70,7 +70,7 @@ sql -c "SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::
                round(max_exec_time::numeric, 1) AS max_ms, rows,
                left(regexp_replace(query, '\s+', ' ', 'g'), 150) AS query
         FROM pg_stat_statements
-        WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'flowbank')
+        WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'bankingsim')
         ORDER BY total_exec_time DESC LIMIT 15" > "$out/statements.txt"
 
 # Sampled every 15 s by Prometheus: a peak shorter than that can be missed (stated in the report).

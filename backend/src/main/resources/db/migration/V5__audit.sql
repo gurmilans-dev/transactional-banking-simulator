@@ -29,4 +29,4 @@ CREATE TABLE audit.audit_event (
 CREATE INDEX audit_event_actor_idx ON audit.audit_event (actor_user_id, id);
 CREATE INDEX audit_event_target_idx ON audit.audit_event (target_type, target_id, id);
 
-GRANT SELECT, INSERT ON audit.audit_event TO flowbank_app;
+GRANT SELECT, INSERT ON audit.audit_event TO bankingsim_app;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { memoryStorage } from '../../test/memoryStorage';
 import {
   classify,
   isFinalStatus,
@@ -67,22 +68,8 @@ describe('the record in storage', () => {
 
     savePending(storage, 'user-1', leaky);
 
-    expect(JSON.parse(storage.getItem('flowbank.pending.user-1') ?? '[]')).toEqual([record]);
+    expect(JSON.parse(storage.getItem('bankingsim.pending.user-1') ?? '[]')).toEqual([record]);
     removePending(storage, 'user-1', record.key);
     expect(loadPending(storage, 'user-1')).toEqual([]);
   });
 });
-
-function memoryStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() {
-      return values.size;
-    },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
-    removeItem: (key) => void values.delete(key),
-    setItem: (key, value) => void values.set(key, value),
-  };
-}

@@ -1,6 +1,6 @@
-# FlowBank One: the isolated database of the load tests (M10, DI-31).
+# Transactional Banking Simulator: the isolated database of the load tests (M10, DI-31).
 #
-# A Compose project of its own, "flowbank-perf": container, volume and network are separate from the
+# A Compose project of its own, "bankingsim-perf": container, volume and network are separate from the
 # development database of infra/compose.yaml, which the benchmarks never touch. "down -v" here deletes
 # only the load-test data:
 #
@@ -8,11 +8,11 @@
 #   docker compose -f infra/perf/compose.yaml down -v        # delete, to start the next run from the same state
 #
 # Throwaway passwords: synthetic data, reachable only from this machine; overridable with the variables below.
-name: flowbank-perf
+name: bankingsim-perf
 
 services:
   perf-db:
-    image: postgres:18.7
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     command:
       - postgres
       # Statistics of every statement (pg_stat_statements) and I/O times in EXPLAIN (ANALYZE, BUFFERS).
@@ -22,11 +22,11 @@ services:
       - -c
       - track_io_timing=on
     environment:
-      POSTGRES_PASSWORD: ${FLOWBANK_PERF_DB_SUPERUSER_PASSWORD:-perf-only-superuser}
-      FLOWBANK_DB_OWNER_PASSWORD: ${FLOWBANK_PERF_DB_OWNER_PASSWORD:-perf-only-owner}
-      FLOWBANK_DB_APP_PASSWORD: ${FLOWBANK_PERF_DB_APP_PASSWORD:-perf-only-app}
+      POSTGRES_PASSWORD: ${BANKINGSIM_PERF_DB_SUPERUSER_PASSWORD:-perf-only-superuser}
+      BANKINGSIM_DB_OWNER_PASSWORD: ${BANKINGSIM_PERF_DB_OWNER_PASSWORD:-perf-only-owner}
+      BANKINGSIM_DB_APP_PASSWORD: ${BANKINGSIM_PERF_DB_APP_PASSWORD:-perf-only-app}
     ports:
-      - "127.0.0.1:${FLOWBANK_PERF_DB_PORT:-5442}:5432"
+      - "127.0.0.1:${BANKINGSIM_PERF_DB_PORT:-5442}:5432"
     volumes:
       - perf-db-data:/var/lib/postgresql
       # The same roles and database as development (least privilege, ADR-0013), then the mark.

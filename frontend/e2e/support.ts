@@ -3,12 +3,12 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 // Shared by the end-to-end specs: the demo users of the seed, signing in, reading balances.
 
 export const PASSWORD = 'demo-password-only';
-export const ALICE = 'alice@flowbank.demo';
-export const BOB = 'bob@flowbank.demo';
+export const ALICE = 'alice@bankingsim.demo';
+export const BOB = 'bob@bankingsim.demo';
 /** The demo user with months of generated history, for the analytics. */
-export const GIULIA = 'giulia@flowbank.demo';
+export const GIULIA = 'giulia@bankingsim.demo';
 
-const SHOTS = process.env.FLOWBANK_E2E_SHOTS;
+const SHOTS = process.env.BANKINGSIM_E2E_SHOTS;
 
 export async function signIn(page: Page, email: string) {
   await page.goto('/');

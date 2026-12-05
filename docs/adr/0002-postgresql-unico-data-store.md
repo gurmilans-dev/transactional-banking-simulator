@@ -18,7 +18,7 @@ Tutto deve girare su una sola macchina e restare semplice da operare.
 
 ## Decisione
 
-PostgreSQL è l'unico archivio dati: dominio, outbox, idempotenza, audit, refresh token e lock dei lavori pianificati. Un solo database, con uno schema per modulo ([ADR-0001](0001-modular-monolith.md)) e due utenti: `flowbank_owner` per le migrazioni e `flowbank_app` per l'applicazione, con privilegi ridotti.
+PostgreSQL è l'unico archivio dati: dominio, outbox, idempotenza, audit, refresh token e lock dei lavori pianificati. Un solo database, con uno schema per modulo ([ADR-0001](0001-modular-monolith.md)) e due utenti: `bankingsim_owner` per le migrazioni e `bankingsim_app` per l'applicazione, con privilegi ridotti.
 
 Si usa la major stabile più recente disponibile al momento di M0.
 

@@ -7,7 +7,7 @@ import { analyticsProblem, describeForLog } from './problems';
  * A report that could not be loaded: what happened in words, and "Riprova" when trying again can help.
  * The technical details go to the console in development only.
  */
-export function AnalyticsError({ error, onRetry, retrying = false }: { error: unknown; onRetry(): void; retrying?: boolean }) {
+export function AnalyticsError({ error, onRetry, retrying = false }: { error: unknown; onRetry: () => void; retrying?: boolean }) {
   const problem = analyticsProblem(error);
 
   useEffect(() => {

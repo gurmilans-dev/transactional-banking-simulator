@@ -1,7 +1,7 @@
 # Screenshots
 
-Every image is a screenshot of the running application, taken on 2026-11-22 with Playwright from a
-fresh clone. The data is the synthetic demo data of the `demo` profile. Nothing is mocked up or
+Every image is a screenshot of the running application, taken with Playwright from a clean copy of
+the repository. The data is the synthetic demo data of the `demo` profile. Nothing is mocked up or
 retouched. The interface is in Italian.
 
 Desktop images are 1440 × 900; phone images are 390 × 844 at twice the pixel density.
@@ -67,4 +67,4 @@ for insufficient funds and some idempotent replays.
 ![Grafana technical dashboard](assets/screenshots/grafana-technical.webp)
 
 The load-test runs of the [performance report](PERFORMANCE_REPORT.md) have their own dashboard
-screenshots in [`performance/`](performance).
+screenshots in [`performance/`](performance), cropped to the dashboard panels.

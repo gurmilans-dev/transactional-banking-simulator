@@ -9,7 +9,7 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    baseURL: process.env.FLOWBANK_E2E_URL ?? 'http://localhost:5173',
+    baseURL: process.env.BANKINGSIM_E2E_URL ?? 'http://localhost:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

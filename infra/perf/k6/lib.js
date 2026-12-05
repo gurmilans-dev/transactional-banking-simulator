@@ -4,24 +4,24 @@ import http from 'k6/http';
 import { fail } from 'k6';
 import { Counter, Rate } from 'k6/metrics';
 
-export const BASE = __ENV.FLOWBANK_PERF_URL || 'http://127.0.0.1:8083';
+export const BASE = __ENV.BANKINGSIM_PERF_URL || 'http://127.0.0.1:8083';
 // The password of the synthetic users created by the perf seed (PerfSeed), never a real one.
-const PASSWORD = __ENV.FLOWBANK_PERF_PASSWORD || 'perf-password-only';
+const PASSWORD = __ENV.BANKINGSIM_PERF_PASSWORD || 'perf-password-only';
 // The tag of this run, written in the description of every transfer: the invariants count per run.
-export const RUN = __ENV.FLOWBANK_PERF_RUN || 'manual';
+export const RUN = __ENV.BANKINGSIM_PERF_RUN || 'manual';
 
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(BASE)) {
   // The load tests write thousands of transfers: only ever against a backend on this machine.
-  throw new Error(`FLOWBANK_PERF_URL must be a local address, not ${BASE}`);
+  throw new Error(`BANKINGSIM_PERF_URL must be a local address, not ${BASE}`);
 }
 
 /** Every response, by meaning (tag "outcome"): success, a correct refusal, a protective refusal, a defect. */
-export const outcomes = new Counter('flowbank_outcomes');
+export const outcomes = new Counter('bankingsim_outcomes');
 /** Share of responses the scenario does not expect: above 1% the run stops (thresholds). */
-export const unexpected = new Rate('flowbank_unexpected');
+export const unexpected = new Rate('bankingsim_unexpected');
 
-export const user = (n) => `perf-${String(n).padStart(3, '0')}@flowbank.test`;
-export const hotUser = (n) => `perf-hot-${n}@flowbank.test`;
+export const user = (n) => `perf-${String(n).padStart(3, '0')}@bankingsim.test`;
+export const hotUser = (n) => `perf-hot-${n}@bankingsim.test`;
 export const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 const JSON_TYPE = { 'Content-Type': 'application/json' };
@@ -109,7 +109,7 @@ export function currentMonth() {
 
 /** Stops the run when more than 1% of the responses are unexpected (after 10 s, to have a sample). */
 export const STOP_ON_UNEXPECTED = {
-  flowbank_unexpected: [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '10s' }],
+  bankingsim_unexpected: [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '10s' }],
 };
 
 export const SUMMARY_STATS = ['avg', 'med', 'p(95)', 'p(99)', 'max', 'count'];
