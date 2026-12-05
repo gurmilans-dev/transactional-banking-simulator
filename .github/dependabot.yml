@@ -1,12 +1,18 @@
 # Weekly update proposals for the three dependency sets of the repository. Minor and patch updates
 # arrive grouped in one pull request per ecosystem; a major update arrives alone, to be read on its own.
 # Every proposal goes through CI like any other pull request.
+#
+# Version updates are paused for now: open-pull-requests-limit 0 keeps Dependabot from opening them,
+# so the dependency versions stay the ones the project was validated with. Security updates are not
+# affected: they follow the repository's Dependabot security updates setting and their own limit.
+# To resume version updates, remove the open-pull-requests-limit lines.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /backend
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     groups:
       backend-minor-and-patch:
         update-types: [minor, patch]
@@ -15,6 +21,7 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     groups:
       frontend-minor-and-patch:
         update-types: [minor, patch]
@@ -24,6 +31,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     groups:
       actions:
         patterns: ['*']
@@ -35,6 +43,7 @@ updates:
     directories: [/infra, /infra/perf]
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     groups:
       images:
         patterns: ['*']

@@ -35,6 +35,14 @@ class DemoSeedConcurrencyIT {
 
     private static final int MONTHS = 6;
 
+    /** Zero while the account does not exist yet: the seed opens it. */
+    private static final String SUPERMARKET_BALANCE =
+            "SELECT coalesce(sum(balance_minor), 0) FROM ledger.account WHERE system_code = 'CP:supermarket'";
+
+    private static final String SUPERMARKET_ENTRIES = """
+            SELECT count(*) FROM ledger.ledger_entry e JOIN ledger.account a ON a.id = e.account_id
+            WHERE a.system_code = 'CP:supermarket'""";
+
     @Autowired
     private IdentityDirectory identity;
 
@@ -55,6 +63,11 @@ class DemoSeedConcurrencyIT {
 
     @Test
     void twoSeedsAtOnceAndOneMoreLaterSeedOnce() throws Exception {
+        // CP:supermarket is shared: HistoryGeneratorIT posts groceries to it as well, in the same database and
+        // in an order that depends on the platform. The seeds own what they add to it, read against this.
+        long supermarketBalanceBefore = number(SUPERMARKET_BALANCE);
+        long supermarketEntriesBefore = number(SUPERMARKET_ENTRIES);
+
         CountDownLatch start = new CountDownLatch(1);
         List<Future<?>> seeds = new ArrayList<>();
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -95,10 +108,14 @@ class DemoSeedConcurrencyIT {
         long income = plan.stream().filter(step -> step.counterparty() == null).mapToLong(HistoryGenerator.Step::amountMinor).sum();
         long spent = plan.stream().filter(step -> step.counterparty() != null).mapToLong(HistoryGenerator.Step::amountMinor).sum();
         assertThat(giulia.balance().amountMinor()).isEqualTo(income - spent);
-        long groceries = plan.stream().filter(step -> "CP:supermarket".equals(step.counterparty()))
-                .mapToLong(HistoryGenerator.Step::amountMinor).sum();
-        assertThat(number("SELECT balance_minor FROM ledger.account WHERE system_code = 'CP:supermarket'"))
-                .as("Alice's 45.20 plus Giulia's groceries").isEqualTo(4_520 + groceries);
+        List<HistoryGenerator.Step> groceries = plan.stream()
+                .filter(step -> "CP:supermarket".equals(step.counterparty())).toList();
+        assertThat(groceries).isNotEmpty();
+        long groceriesMinor = groceries.stream().mapToLong(HistoryGenerator.Step::amountMinor).sum();
+        assertThat(number(SUPERMARKET_BALANCE) - supermarketBalanceBefore)
+                .as("Alice's 45.20 plus Giulia's groceries").isEqualTo(4_520 + groceriesMinor);
+        assertThat(number(SUPERMARKET_ENTRIES) - supermarketEntriesBefore)
+                .as("one entry for Alice's groceries and one per grocery of Giulia's plan").isEqualTo(1 + groceries.size());
         assertThat(reconciliation.reconcile("DemoSeedConcurrencyIT").status()).isEqualTo(LedgerReconciliationApi.Status.PASSED);
     }
 

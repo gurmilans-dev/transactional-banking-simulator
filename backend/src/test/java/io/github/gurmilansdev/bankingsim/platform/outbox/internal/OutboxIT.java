@@ -8,10 +8,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -69,11 +72,20 @@ class OutboxIT {
     private TransactionTemplate transaction;
 
     @BeforeEach
-    void emptyQueue() {
+    void emptyQueue() throws SQLException {
         transaction = new TransactionTemplate(transactionManager);
-        // Other tests of the shared context leave deliveries behind: start from an idle queue.
-        while (worker.drain() > 0) {
-            // until nothing is due
+        // Other tests of the shared context leave deliveries behind: start from an idle queue. Some of them
+        // wait for a retry, and would come due in the middle of a test that advances the clock: with the clock
+        // at the latest due time, every one of them is delivered now.
+        Optional<Instant> latestDue = latestPendingDueTime();
+        latestDue.filter(due -> due.isAfter(clock.instant())).ifPresent(clock::fixAt);
+        try {
+            while (worker.drain() > 0) {
+                // until nothing is due
+            }
+        }
+        finally {
+            clock.reset();
         }
         handler.reset();
     }
@@ -320,6 +332,15 @@ class OutboxIT {
                 }
             }
             return states;
+        }
+    }
+
+    private Optional<Instant> latestPendingDueTime() throws SQLException {
+        try (Connection app = database.connectAsApp(); Statement statement = app.createStatement();
+                ResultSet row = statement.executeQuery(
+                        "SELECT max(next_attempt_at) FROM platform.outbox_delivery WHERE status = 'PENDING'")) {
+            row.next();
+            return Optional.ofNullable(row.getTimestamp(1)).map(Timestamp::toInstant);
         }
     }
 
